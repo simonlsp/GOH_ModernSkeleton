@@ -1,0 +1,103 @@
+{
+  "decomposition_purity": {
+    "max_prerot_roll_deg": 0.0,
+    "max_orig_swing_deg": 0.0,
+    "max_wrist_rot_swing_deg": 0.0,
+    "max_wrist_roll_deg": 0.0,
+    "max_helper_50pct_err_deg": 0.0154
+  },
+  "blender_vs_core_ik_eval_diff_mm_tc3_f15": {
+    "L_Wrist": 0.0001,
+    "R_Wrist": 0.0002,
+    "L_Elbow": 0.0002,
+    "R_Elbow": 0.0001,
+    "L_Foot": 0.0002,
+    "R_Foot": 0.0002
+  },
+  "finger_curl_palm_dist_m": {
+    "L_Finger_1c": {
+      "open": 0.0835,
+      "fist": 0.0452
+    },
+    "L_Finger_2c": {
+      "open": 0.1331,
+      "fist": 0.0312
+    },
+    "L_Finger_3c": {
+      "open": 0.1335,
+      "fist": 0.018
+    },
+    "L_Finger_4c": {
+      "open": 0.128,
+      "fist": 0.0283
+    },
+    "L_Finger_5c": {
+      "open": 0.1165,
+      "fist": 0.0389
+    }
+  },
+  "toe_bend_delta_z_m": {
+    "up_25deg_tail_minus_head": 0.0114,
+    "down_35deg_tail_minus_head": -0.0456
+  },
+  "physics_zero_mode": {
+    "mode": "zero",
+    "max_roll_deg": {
+      "L_Breast_P": 0.0,
+      "R_Breast_P": 0.0,
+      "L_Butt_P": 0.0,
+      "R_Butt_P": 0.0
+    },
+    "max_deflection_deg": {
+      "L_Breast_P": 25.0,
+      "R_Breast_P": 25.0,
+      "L_Butt_P": 18.0,
+      "R_Butt_P": 18.0
+    },
+    "start_deflection_deg": {
+      "L_Breast_P": 0.0,
+      "R_Breast_P": 0.0,
+      "L_Butt_P": 0.0,
+      "R_Butt_P": 0.0
+    },
+    "end_deflection_deg": {
+      "L_Breast_P": 0.0,
+      "R_Breast_P": 0.0,
+      "L_Butt_P": 0.0,
+      "R_Butt_P": 0.0
+    }
+  },
+  "physics_loop_mode": {
+    "mode": "loop",
+    "max_roll_deg": {
+      "L_Breast_P": 0.0,
+      "R_Breast_P": 0.0,
+      "L_Butt_P": 0.0,
+      "R_Butt_P": 0.0
+    },
+    "max_deflection_deg": {
+      "L_Breast_P": 2.569,
+      "R_Breast_P": 2.569,
+      "L_Butt_P": 2.325,
+      "R_Butt_P": 3.126
+    },
+    "start_deflection_deg": {
+      "L_Breast_P": 2.569,
+      "R_Breast_P": 2.5693,
+      "L_Butt_P": 2.3249,
+      "R_Butt_P": 3.1257
+    },
+    "end_deflection_deg": {
+      "L_Breast_P": 0.4614,
+      "R_Breast_P": 0.4614,
+      "L_Butt_P": 0.5204,
+      "R_Butt_P": 0.4648
+    },
+    "loop_seam_diff_deg": {
+      "L_Breast_P": 2.107,
+      "R_Breast_P": 2.107,
+      "L_Butt_P": 1.811,
+      "R_Butt_P": 2.782
+    }
+  }
+}
