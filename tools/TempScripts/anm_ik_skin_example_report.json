@@ -1,0 +1,18 @@
+{
+  "blend": "d:\\Develop\\GOH_ModernSkeleton\\assets\\GOH_Ref_Skeleton_V2_Skin_Example.blend",
+  "anm": "D:\\GAMES\\Modding\\Python_MaxScript_Workdir\\GFA_Model_Weight_Transfer\\AnimationEdit\\animation\\human\\locomotion\\anim_run_empty_all.anm",
+  "frames": 37,
+  "baked_bones": 70,
+  "max_wrist_pos_err_mm": 7.649,
+  "max_foot_pos_err_mm": 29.363,
+  "max_pelvis_pos_offset_mm": 0.103,
+  "max_pelvis_rot_offset_deg": 1.352,
+  "max_spine2_rot_offset_deg": 3.994,
+  "max_decomp_err_deg": 0.0,
+  "sample_extras_f0": {
+    "l_toe_deg": 0.0,
+    "r_toe_deg": 0.0,
+    "l_fingers_curl": 0.906,
+    "r_fingers_curl": 1.0
+  }
+}

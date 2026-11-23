@@ -33,6 +33,7 @@ def convert_armature_mmd_to_goh(
         "LowerBody": {"Pelvis": 1.0},
         "UpperBody": {"M_Spine_1": 1.0},
         "UpperBody1": {"M_Spine_1": 0.5, "M_Spine_2": 0.5},
+        "UpperBody3": {"M_Spine_1": 0.5, "M_Spine_2": 0.5},
         "UpperBody2": {"M_Spine_2": 1.0},
         "Neck": {"M_Neck": 1.0},
         "Head": {"M_Head": 1.0},
@@ -49,6 +50,7 @@ def convert_armature_mmd_to_goh(
             f"Breast_{side}": {f"{side}_Breast_P": 1.0},
             f"Breast1_{side}": {f"{side}_Breast_P": 1.0},
             f"Breast2_{side}": {f"{side}_Breast_P": 1.0},
+            f"BreastUpper2_{side}": {f"{side}_Breast_P": 1.0},
             f"Shoulder_{side}": {f"{side}_Clavicle": 1.0},
             f"Arm_{side}": (
                 {f"{side}_Shoulder_PreRot": 1.0}
@@ -210,6 +212,14 @@ def convert_armature_mmd_to_goh(
         elif f"Breast_{side}" in src_eb_geom:
             br_h = bh(f"Breast_{side}")
             br_t = bt(f"Breast_{side}")
+        elif f"BreastUpper2_{side}" in src_eb_geom:
+            br_h = bh(f"BreastUpper2_{side}")
+            # BreastUpper2_* often uses a dummy +Z tail; orient Breast_P forward along fwd (-Y)
+            raw_dir = bt(f"BreastUpper2_{side}") - br_h
+            if raw_dir.length > 1e-4 and abs(raw_dir.normalized().dot(fwd)) > 0.35:
+                br_t = bt(f"BreastUpper2_{side}")
+            else:
+                br_t = br_h + fwd * 0.08
         else:
             chest_mid = ub2_head.lerp(neck_head, 0.45)
             side_sign = 1.0 if side == "L" else -1.0

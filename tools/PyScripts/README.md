@@ -19,7 +19,7 @@
 ### 分模块文档
 - **[通用骨骼精简指南](docs/trim_skeleton.md)**：说明基于保留白名单的通用精简脚本 [TrimSkeleton.py](TrimSkeleton.py)（MMD 与 XPS 保留列表后续分别从 [MMD_BoneCast.md](../../MMD_BoneCast.md) 与 [XPS_BoneCast.md](../../XPS_BoneCast.md) 读取）。
 - **[XPS 骨架对齐指南](docs/xps_alignment.md)**：说明与转换分离的 XPS 骨架四阶段姿态/尺度对齐脚本 [align_xps_to_goh.py](align_xps_to_goh.py)（涵盖滚转补偿、6:1:1 脊椎分摊及 5 步手部/手指对齐）。
-- **[MMD 骨架转换指南](docs/mmd_pipeline.md)**：说明英文骨名 MMD 模型的 70 骨规范转换脚本（对应规则见 [MMD_BoneCast.md](../../MMD_BoneCast.md)）。
+- **[MMD 骨架对齐与转换指南](docs/mmd_pipeline.md)**：说明英文骨名 MMD 模型的显式结构分类、四阶段姿态/尺度对齐脚本 [align_mmd_to_goh.py](align_mmd_to_goh.py)（详见 [MMD_BoneAlignment.md](../../MMD_BoneAlignment.md)）及 70 骨规范转换脚本（对应规则见 [MMD_BoneCast.md](../../MMD_BoneCast.md)）。
 - **[骨架审计与权重分析指南](docs/audit_and_inspect.md)**：说明 70 骨目标骨架的对称/轴向/约束核查，以及任意骨架的权重空间分析工具。
 - **[核心全身 PBIK 算法文档](docs/ik_core.md)**：说明 33→19 逻辑节点分组、UE5 PBIK/Soft-IK/AAOS 限位/1€ 滤波算法与 TC0–TC6 实测验证。
 - **[动画映射与物理模拟文档](docs/anim_mapper.md)**：说明 Swing-Twist 拆解、`Helper` 空间对齐回填、手指/脚趾标定与胸臀弹簧球棍模拟。
@@ -31,6 +31,7 @@
 | [_rig_utils.py](_rig_utils.py) | 公共工具：自动解析活动骨架与关联网格、安全传权删骨、清理 MMD 约束/刚体与读取桥接参数 | 各分文档共享依赖 |
 | [TrimSkeleton.py](TrimSkeleton.py) | 通用骨骼精简：仅输入要保留的骨骼列表 `keep_bones`，移除表外骨骼并向上传递权重、重设子骨父级 | [trim_skeleton.md](docs/trim_skeleton.md) |
 | [align_xps_to_goh.py](align_xps_to_goh.py) | XPS 四阶段姿态与尺度对齐：全局/骨盆/下肢预对齐、脚底置地与全身缩放、脊椎/锁骨分摊、上下肢及五步手部手指对齐 | [xps_alignment.md](docs/xps_alignment.md) |
+| [align_mmd_to_goh.py](align_mmd_to_goh.py) | MMD 显式结构分类、前置精简清约束与四阶段姿态/尺度对齐（含 Twist 链滚转分摊与缺失脚趾回退） | [mmd_pipeline.md](docs/mmd_pipeline.md) |
 | [convert_mmd_to_goh.py](convert_mmd_to_goh.py) | 将英文骨名 MMD 骨架与多网格一次性转换为 [MainDoc.md](../../MainDoc.md) 70 骨规范骨架 | [mmd_pipeline.md](docs/mmd_pipeline.md) |
 | [audit_goh_skeleton.py](audit_goh_skeleton.py) | 70 骨骨架全量审计：校验层级、零约束/锁定、中线对齐、L/R 镜像对称与关节重合度 | [audit_and_inspect.md](docs/audit_and_inspect.md) |
 | [inspect_rig_weights.py](inspect_rig_weights.py) | 通用权重与空间分析：统计多网格顶点组数量、加权质心、包围盒、共现权重与轴向投影分布 | [audit_and_inspect.md](docs/audit_and_inspect.md) |

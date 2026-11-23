@@ -1,0 +1,172 @@
+{
+  "max_stage": 4,
+  "spine_case": "case_1_upperbody3_breast_upper2",
+  "twist_case": "case_1_serial_twist_with_3_branch_children",
+  "root_bone": "ParentNode",
+  "spine_bones": [
+    "UpperBody",
+    "UpperBody3",
+    "UpperBody2"
+  ],
+  "breast_bones": [
+    "BreastUpper2_L",
+    "BreastUpper2_R"
+  ],
+  "leg_modes": {
+    "L": "D_bone",
+    "R": "D_bone"
+  },
+  "pre_trim": {
+    "armature": "珊瑚宫心海_arm",
+    "keep_requested_count": 71,
+    "keep_matched_count": 71,
+    "keep_missing_in_armature": [],
+    "removed_bones_count": 363,
+    "remaining_bones_count": 71,
+    "transferred_vg_entries": 12154,
+    "max_weight_sum_delta_all_meshes": 0.0,
+    "meshes_processed": 1,
+    "remaining_bones": [
+      "ParentNode",
+      "LowerBody",
+      "LegD_R",
+      "KneeD_R",
+      "AnkleD_R",
+      "LegTipEX_R",
+      "LegD_L",
+      "KneeD_L",
+      "AnkleD_L",
+      "LegTipEX_L",
+      "UpperBody",
+      "UpperBody3",
+      "UpperBody2",
+      "Neck",
+      "Head",
+      "Shoulder_L",
+      "Arm_L",
+      "ArmTwist_L",
+      "Elbow_L",
+      "HandTwist_L",
+      "Wrist_L",
+      "Thumb0_L",
+      "Thumb1_L",
+      "Thumb2_L",
+      "IndexFinger1_L",
+      "IndexFinger2_L",
+      "IndexFinger3_L",
+      "MiddleFinger1_L",
+      "MiddleFinger2_L",
+      "MiddleFinger3_L",
+      "RingFinger1_L",
+      "RingFinger2_L",
+      "RingFinger3_L",
+      "LittleFinger1_L",
+      "LittleFinger2_L",
+      "LittleFinger3_L",
+      "HandTwist1_L",
+      "HandTwist2_L",
+      "HandTwist3_L",
+      "ArmTwist1_L",
+      "ArmTwist2_L",
+      "ArmTwist3_L",
+      "Shoulder_R",
+      "Arm_R",
+      "ArmTwist_R",
+      "Elbow_R",
+      "HandTwist_R",
+      "Wrist_R",
+      "Thumb0_R",
+      "Thumb1_R",
+      "Thumb2_R",
+      "IndexFinger1_R",
+      "IndexFinger2_R",
+      "IndexFinger3_R",
+      "MiddleFinger1_R",
+      "MiddleFinger2_R",
+      "MiddleFinger3_R",
+      "RingFinger1_R",
+      "RingFinger2_R",
+      "RingFinger3_R",
+      "LittleFinger1_R",
+      "LittleFinger2_R",
+      "LittleFinger3_R",
+      "HandTwist1_R",
+      "HandTwist2_R",
+      "HandTwist3_R",
+      "ArmTwist1_R",
+      "ArmTwist2_R",
+      "ArmTwist3_R",
+      "BreastUpper2_R",
+      "BreastUpper2_L"
+    ]
+  },
+  "cleanup": {
+    "cleared_constraints": 18,
+    "removed_rigidbody_objs": 810,
+    "removed_joint_objs": 888
+  },
+  "stage1_root_pitch_deg": -0.801,
+  "stage1_leg_roll_deg": {
+    "L": 10.77,
+    "R": -10.84
+  },
+  "stage2": {
+    "sole_z_before": 0.0001,
+    "overall_height_scale": 1.2308,
+    "shoulder_width_ratio_before_scale": 1.1855,
+    "sole_z_after": 0.0
+  },
+  "stage3": {
+    "weighted_anchor_error_m": 0.002102,
+    "neck_head_error_m": 0.0028,
+    "hip_mid_error_m": 0.0,
+    "shoulder_head_error_m": {
+      "L": 0.0,
+      "R": 0.0
+    }
+  },
+  "stage4": {
+    "leg_errors": {
+      "L": {
+        "knee_err_m": 0.0034,
+        "ankle_err_m": 0.0
+      },
+      "R": {
+        "knee_err_m": 0.0034,
+        "ankle_err_m": 0.0
+      }
+    },
+    "arm_errors": {
+      "L": {
+        "s_hand": 0.9404,
+        "r_palm": 1.0896,
+        "hum_roll_deg": 0.0,
+        "forearm_roll_deg": -7.0,
+        "residual_palm_roll_deg": 0.3,
+        "elbow_err_m": 0.0,
+        "wrist_err_m": 0.0,
+        "finger_2a_err_m": 0.0,
+        "finger_5a_err_m": 0.0,
+        "finger_3c_head_err_m": 0.0
+      },
+      "R": {
+        "s_hand": 0.9404,
+        "r_palm": 1.0896,
+        "hum_roll_deg": 0.0,
+        "forearm_roll_deg": 7.0,
+        "residual_palm_roll_deg": -0.3,
+        "elbow_err_m": 0.0,
+        "wrist_err_m": 0.0,
+        "finger_2a_err_m": 0.0,
+        "finger_5a_err_m": 0.0,
+        "finger_3c_head_err_m": 0.0
+      }
+    },
+    "final_sole_z": 0.008
+  },
+  "negative_checks": {
+    "spine_not_implemented_raised": true,
+    "twist_not_implemented_raised": true
+  },
+  "remaining_bone_count": 71
+}

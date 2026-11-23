@@ -29,11 +29,11 @@
 | :--- | :--- | :--- | :--- |
 | `LowerBody` | 必选 | `Pelvis: 1.00` | 骨盆核心 |
 | `UpperBody` | 必选 | `M_Spine_1: 1.00` | 下腰段 |
-| `UpperBody1` | 可选 | `M_Spine_1: 0.50`<br>`M_Spine_2: 0.50` | **选项 A（已确认）**：3 节脊椎中段平分；2 节脊椎模型跳过 |
+| `UpperBody1` / `UpperBody3` | 可选 | `M_Spine_1: 0.50`<br>`M_Spine_2: 0.50` | **选项 A（已确认）**：3 节脊椎中段平分（兼容 `UpperBody1` 与 `UpperBody3`）；2 节脊椎模型跳过 |
 | `UpperBody2` | 必选 | `M_Spine_2: 1.00` | 上胸段 |
 | `Neck` | 必选 | `M_Neck: 1.00` | 颈部 |
 | `Head` | 必选 | `M_Head: 1.00` | 头部（白名单外 `Tongue*` / `EyeTip_*` 等自动合并至此） |
-| `Breast_{L/R}`、`Breast1_{L/R}`、`Breast2_{L/R}` | 可选 | `{L/R}_Breast_P: 1.00` | 多对一直接合并；无胸骨模型跳过（`Breast_P` 保持 `0` 权重） |
+| `Breast_{L/R}`、`Breast1_{L/R}`、`Breast2_{L/R}`、`BreastUpper2_{L/R}` | 可选 | `{L/R}_Breast_P: 1.00` | 多对一直接合并；无胸骨模型跳过（`Breast_P` 保持 `0` 权重） |
 
 ### 2. 上肢、手腕与手指（`L` / `R` 对称）
 

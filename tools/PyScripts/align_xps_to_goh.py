@@ -14,38 +14,23 @@ _DIR = (
 if _DIR not in sys.path:
     sys.path.insert(0, _DIR)
 
-from _rig_utils import get_bridge_args, resolve_armature_and_meshes  # noqa: E402
-
-DEFAULT_REF_BLEND = os.path.join(
-    os.path.dirname(os.path.dirname(_DIR)), "assets", "GOH_Ref_Skeleton.blend"
+from _rig_utils import (  # noqa: E402
+    DEFAULT_GOH_REF_BLEND,
+    compute_foot_sole_z,
+    ensure_goh_reference,
+    find_closest_local_axis_index,
+    get_bridge_args,
+    resolve_armature_and_meshes,
+    rotate_pbone_world,
+    scale_pbone_local,
+    set_bone_inherit_scale,
+    signed_angle_around_axis,
+    translate_pbone_world,
+    world_head,
+    world_tail,
 )
 
-
-def ensure_goh_reference(ref_name: str = "GOH_Ref_Skeleton", ref_blend_path: str = DEFAULT_REF_BLEND) -> bpy.types.Object:
-    """Return GOH_Ref_Skeleton object in current scene, appending from assets if absent."""
-    ref_obj = bpy.data.objects.get(ref_name)
-    if ref_obj is not None and ref_obj.type == "ARMATURE":
-        return ref_obj
-
-    with bpy.data.libraries.load(ref_blend_path, link=False) as (data_from, data_to):
-        if ref_name not in data_from.objects:
-            raise ValueError(f"Object '{ref_name}' not found in '{ref_blend_path}'.")
-        data_to.objects = [ref_name]
-
-    ref_obj = bpy.data.objects.get(ref_name)
-    if ref_obj is None:
-        raise RuntimeError(f"Failed to load '{ref_name}' from '{ref_blend_path}'.")
-
-    ref_col = bpy.data.collections.get("GOH_Reference")
-    if ref_col is None:
-        ref_col = bpy.data.collections.new("GOH_Reference")
-        bpy.context.scene.collection.children.link(ref_col)
-    if ref_obj.name not in ref_col.objects:
-        ref_col.objects.link(ref_obj)
-    ref_obj.hide_viewport = False
-    ref_obj.hide_set(True)
-    bpy.context.view_layer.update()
-    return ref_obj
+DEFAULT_REF_BLEND = DEFAULT_GOH_REF_BLEND
 
 
 def reset_xps_pose(arm_obj: bpy.types.Object) -> None:
@@ -85,47 +70,6 @@ def reset_xps_pose(arm_obj: bpy.types.Object) -> None:
     bpy.context.view_layer.update()
 
 
-def world_head(arm_obj: bpy.types.Object, bone_name: str) -> Vector:
-    return arm_obj.matrix_world @ arm_obj.pose.bones[bone_name].head
-
-
-def world_tail(arm_obj: bpy.types.Object, bone_name: str) -> Vector:
-    return arm_obj.matrix_world @ arm_obj.pose.bones[bone_name].tail
-
-
-def rotate_pbone_world(arm_obj: bpy.types.Object, bone_name: str, q_world: Quaternion) -> None:
-    """Apply a world-space delta rotation around the pose bone's current head."""
-    pb = arm_obj.pose.bones[bone_name]
-    m_w = arm_obj.matrix_world @ pb.matrix
-    loc, rot, scale = m_w.decompose()
-    m_w_new = Matrix.LocRotScale(loc, q_world @ rot, scale)
-    pb.matrix = arm_obj.matrix_world.inverted() @ m_w_new
-    bpy.context.view_layer.update()
-
-
-def translate_pbone_world(arm_obj: bpy.types.Object, bone_name: str, delta_world: Vector) -> None:
-    """Apply a world-space translation to the pose bone."""
-    pb = arm_obj.pose.bones[bone_name]
-    m_w = arm_obj.matrix_world @ pb.matrix
-    m_w.translation = m_w.translation + delta_world
-    pb.matrix = arm_obj.matrix_world.inverted() @ m_w
-    bpy.context.view_layer.update()
-
-
-def signed_angle_around_axis(v_from: Vector, v_to: Vector, axis: Vector) -> float:
-    """Return signed angle (rad) from v_from to v_to projected onto the plane perpendicular to axis."""
-    u = axis.normalized()
-    p1 = v_from - u * v_from.dot(u)
-    p2 = v_to - u * v_to.dot(u)
-    if p1.length < 1e-6 or p2.length < 1e-6:
-        return 0.0
-    p1.normalize()
-    p2.normalize()
-    cos_a = max(-1.0, min(1.0, p1.dot(p2)))
-    sin_a = p1.cross(p2).dot(u)
-    return float(math.atan2(sin_a, cos_a))
-
-
 def apply_compensated_roll(
     arm_obj: bpy.types.Object,
     main_bone: str,
@@ -143,60 +87,6 @@ def apply_compensated_roll(
         rotate_pbone_world(arm_obj, ctr1_bone, Quaternion(u, -1.0 * angle))
     if ctr2_bone in arm_obj.pose.bones:
         rotate_pbone_world(arm_obj, ctr2_bone, Quaternion(u, -0.5 * angle))
-
-
-def compute_foot_sole_z(
-    mesh_objs: list[bpy.types.Object],
-    foot_bone_names: set[str],
-    min_weight: float = 0.01,
-) -> float:
-    """Compute minimum posed world Z across vertices weighted to foot/toe bones only."""
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    min_z = 1e9
-    found = False
-    for m_obj in mesh_objs:
-        vg_indices = {
-            vg.index for vg in m_obj.vertex_groups if vg.name in foot_bone_names
-        }
-        if not vg_indices:
-            continue
-        eval_obj = m_obj.evaluated_get(depsgraph)
-        mesh_eval = eval_obj.to_mesh()
-        try:
-            mat = eval_obj.matrix_world
-            # Vertex group weights reside on original mesh data with identical vertex indices
-            orig_verts = m_obj.data.vertices
-            for v in orig_verts:
-                if any(g.group in vg_indices and g.weight >= min_weight for g in v.groups):
-                    w_co = mat @ mesh_eval.vertices[v.index].co
-                    if w_co.z < min_z:
-                        min_z = w_co.z
-                        found = True
-        finally:
-            eval_obj.to_mesh_clear()
-    if not found:
-        raise RuntimeError(f"No vertices found with weight >= {min_weight} on {sorted(foot_bone_names)}.")
-    return float(min_z)
-
-
-def set_bone_inherit_scale(arm_obj: bpy.types.Object, bone_name: str, mode: str) -> None:
-    b = arm_obj.data.bones.get(bone_name)
-    if b is not None:
-        b.inherit_scale = mode
-
-
-def scale_pbone_local(arm_obj: bpy.types.Object, bone_name: str, sx: float, sy: float, sz: float) -> None:
-    pb = arm_obj.pose.bones[bone_name]
-    pb.scale = Vector((sx, sy, sz))
-    bpy.context.view_layer.update()
-
-
-def find_closest_local_axis_index(arm_obj: bpy.types.Object, bone_name: str, world_dir: Vector) -> int:
-    """Return local axis index (0=X, 1=Y, 2=Z) of pose bone most collinear with world_dir."""
-    pb = arm_obj.pose.bones[bone_name]
-    rot_w = (arm_obj.matrix_world @ pb.matrix).to_3x3().normalized()
-    dots = [abs(rot_w.col[i].normalized().dot(world_dir.normalized())) for i in range(3)]
-    return max(range(3), key=lambda i: dots[i])
 
 
 def align_xps_to_goh(

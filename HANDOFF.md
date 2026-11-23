@@ -8,11 +8,12 @@
 
 - **工作区根目录**：
   - 核心规范与 IK 设计文档：[MainDoc.md](MainDoc.md)（70 骨规范定义）、[Discussion.md](Discussion.md)（IK 设计讨论 + 新参考骨架、XPS 对齐与核心 IK/映射落地结论）、[IK_Params.md](IK_Params.md)（成熟方案参数/刚度/限位/物理参数与标定模板表）
-  - 映射与对齐文档：[BoneAlignment.md](BoneAlignment.md)、[MMD_BoneCast.md](MMD_BoneCast.md)、[XPS_BoneCast.md](XPS_BoneCast.md)、[XPS_BoneAlignment.md](XPS_BoneAlignment.md)
+  - 映射与对齐文档：[BoneAlignment.md](BoneAlignment.md)、[MMD_BoneCast.md](MMD_BoneCast.md)、[MMD_BoneAlignment.md](MMD_BoneAlignment.md)、[XPS_BoneCast.md](XPS_BoneCast.md)、[XPS_BoneAlignment.md](XPS_BoneAlignment.md)
   - 比例测定数据：[XPS_GOH_SKE_LEN.md](XPS_GOH_SKE_LEN.md)、[Models_20261117_BoneDist_Adult.csv](Models_20261117_BoneDist_Adult.csv)、[Models_20261117_BoneDist_Teen.csv](Models_20261117_BoneDist_Teen.csv)
 - **参考资产**：
   - [assets/GOH_Ref_Skeleton.blend](assets/GOH_Ref_Skeleton.blend)（初版 70 骨参考对象 `GOH_Ref_Skeleton`，地面基准 `Z = 0.0`）
   - [assets/GOH_Ref_Skeleton_V2.blend](assets/GOH_Ref_Skeleton_V2.blend)（**新版 70 骨参考骨架**，以 `20261117整理/agf_weimaxina_少前2成女` 为位置基础并按 [Models_20261117_BoneDist_Adult.csv](Models_20261117_BoneDist_Adult.csv) 成女均值调整比例，保持原指向与零缩放，已通过 70 骨全量审计）
+  - [assets/GOH_Ref_Skeleton_V2_Skin_Example.blend](assets/GOH_Ref_Skeleton_V2_Skin_Example.blend)（**带蒙皮 70 骨示例资产**，由 `Asset_MMD_XH/珊瑚宫心海.pmx` 经 `align_mmd_to_goh.py` → `bake_aligned_rig_to_rest_pose` → `convert_mmd_to_goh.py` 生成，保留 63 个面部形态键并已通过 70 骨全量审计与 IK 初始化验证）
 - **测试模型库**：`20261117整理/`（含 2 个 PMX 与 6 个 FBX 成女/少女模型）
 - **可复用脚本与分文档**：[tools/PyScripts/README.md](tools/PyScripts/README.md)（总索引，含 [ik_core.md](tools/PyScripts/docs/ik_core.md) 与 [anim_mapper.md](tools/PyScripts/docs/anim_mapper.md)）
 - **Blender 实时桥接插件**：[tools/blender_bridge/blender_live_bridge.py](tools/blender_bridge/blender_live_bridge.py)（`http://127.0.0.1:9876`）。**约束：该目录仅保留插件本体，禁止存放任何测试脚本或中间文件。**
@@ -25,12 +26,13 @@
 | 模块 | 文件路径 | 状态与要点 |
 | :--- | :--- | :--- |
 | **公共工具与通用精简** | [_rig_utils.py](tools/PyScripts/_rig_utils.py)、[TrimSkeleton.py](tools/PyScripts/TrimSkeleton.py) | 按输入白名单 `keep_bones` 移除表外骨骼并将权重自底向上传递至最近保留祖先；见 [trim_skeleton.md](tools/PyScripts/docs/trim_skeleton.md) |
-| **MMD 转换管线** | [convert_mmd_to_goh.py](tools/PyScripts/convert_mmd_to_goh.py)、[MMD_BoneCast.md](MMD_BoneCast.md) | 英文骨名 MMD 骨架直接转换为 70 骨标准骨架；见 [mmd_pipeline.md](tools/PyScripts/docs/mmd_pipeline.md) |
+| **MMD 对齐与转换管线** | [align_mmd_to_goh.py](tools/PyScripts/align_mmd_to_goh.py)、[convert_mmd_to_goh.py](tools/PyScripts/convert_mmd_to_goh.py)、[MMD_BoneAlignment.md](MMD_BoneAlignment.md)、[MMD_BoneCast.md](MMD_BoneCast.md) | 显式决策树结构分类（Spine/Breast/Twist）+ 前置精简清约束 + 四阶段对齐至 V2 + Shape Key 烘焙 + 70 骨转换（含 `UpperBody3` 与 `BreastUpper2_*` 兼容）；见 [mmd_pipeline.md](tools/PyScripts/docs/mmd_pipeline.md) |
 | **骨架审计与权重分析** | [audit_goh_skeleton.py](tools/PyScripts/audit_goh_skeleton.py)、[inspect_rig_weights.py](tools/PyScripts/inspect_rig_weights.py) | 70 骨层级/零约束/对称/关节重合审计及多网格权重分析；见 [audit_and_inspect.md](tools/PyScripts/docs/audit_and_inspect.md) |
 | **8 模型比例统计与 V2 参考骨架** | [Models_20261117_BoneDist_Adult.csv](Models_20261117_BoneDist_Adult.csv)、[Models_20261117_BoneDist_Teen.csv](Models_20261117_BoneDist_Teen.csv)、[GOH_Ref_Skeleton_V2.blend](assets/GOH_Ref_Skeleton_V2.blend) | 无预对齐测定 11 项骨骼节点距离并按各自大腿长归一化；V2 骨架按成女均值调整完成，70 骨方向偏差 `0.0°`、零缩放，已通过 `audit_goh_skeleton.py` 全量审计（详见 [Discussion.md](Discussion.md) 第三节） |
-| **XPS 映射与四阶段对齐** | [XPS_BoneCast.md](XPS_BoneCast.md)、[align_xps_to_goh.py](tools/PyScripts/align_xps_to_goh.py)、[XPS_BoneAlignment.md](XPS_BoneAlignment.md) | Stage 1b 已改写为绕 `goh_lr` 单轴旋转根骨骼 `"root ground"` 对齐 `髋中点 -> 肩中点`，Stage 3a 保留 `"root hips"` 髋中点平移锚定（全流程唯一骨盆相关操作）；`align_xps_to_goh.py` 已通过 `py_compile` 检查，**改写后待在实测 XPS 模型上复跑验证**；默认 `DEFAULT_REF_BLEND` 当前仍指向 `GOH_Ref_Skeleton.blend` |
+| **XPS 映射与四阶段对齐** | [XPS_BoneCast.md](XPS_BoneCast.md)、[align_xps_to_goh.py](tools/PyScripts/align_xps_to_goh.py)、[XPS_BoneAlignment.md](XPS_BoneAlignment.md) | Stage 1b 已改写为绕 `goh_lr` 单轴旋转根骨骼 `"root ground"` 对齐 `髋中点 -> 肩中点`，Stage 3a 保留 `"root hips"` 髋中点平移锚定（全流程唯一骨盆相关操作）；`align_xps_to_goh.py` 默认 `DEFAULT_REF_BLEND` 已切换至 `GOH_Ref_Skeleton_V2.blend` |
 | **核心全身 PBIK 求解器** | [goh_ik_core.py](tools/PyScripts/goh_ik_core.py)、[ik_core.md](tools/PyScripts/docs/ik_core.md) | 33 骨合并为 19 逻辑节点；采用 UE5 PBIK + Andy Nicholas Soft-IK + AAOS 限位 + Casiez 1€ 双向零相移平滑 + 10 轮末端抛光；已在 `GOH_Ref_Skeleton_V2.blend` 上通过 `TC0–TC6` 全量测试（[ik_core_test_report.json](tools/TempScripts/ik_core_test_report.json)） |
 | **动画映射与物理模拟** | [goh_anim_mapper.py](tools/PyScripts/goh_anim_mapper.py)、[anim_mapper.md](tools/PyScripts/docs/anim_mapper.md) | `PreRot`/`Rot` Swing-Twist 拆解（零残余误差）、空间对齐 `Helper` 50% SLERP（误差 `<= 0.0154°`）、`Toe`（`±45°`）与 V2 自动标定手指 `0-1` 模板、`Breast_P`/`Butt_P` 零滚转弹簧球棍物理（`"zero"`/`"loop"` 双模式），已在 Blender 5.2 全 70 骨烘焙验证（[anim_mapper_test_report.json](tools/TempScripts/anim_mapper_test_report.json)） |
+| **GOH `.anm` 读取与 IK 适配** | [tools/GOHAnimReader/](tools/GOHAnimReader/README.md) | 纯 NumPy `EANM` (`0x60000`/`0x60001` `FRM2`) 解析/插值/FK/写回库（`z_up_rh` / `blender` / `legacy_goh`），`GOHToIKAdapter` 自动扣除各骨参考朝向、按解剖腿长自适应缩放并输出 `IKFrameInput` 与 `EndEffectorExtras`，已在 [GOH_Ref_Skeleton_V2_Skin_Example.blend](assets/GOH_Ref_Skeleton_V2_Skin_Example.blend) 上跑通 37 帧跑步全管线 |
 
 ---
 

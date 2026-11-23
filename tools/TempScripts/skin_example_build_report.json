@@ -1,0 +1,67 @@
+{
+  "saved_blend": "d:\\Develop\\GOH_ModernSkeleton\\assets\\GOH_Ref_Skeleton_V2_Skin_Example.blend",
+  "file_size_bytes": 8595875,
+  "objects": [
+    [
+      "GOH_Ref_Skeleton",
+      "ARMATURE"
+    ],
+    [
+      "珊瑚宫心海_mesh",
+      "MESH"
+    ]
+  ],
+  "bake": {
+    "armature": "珊瑚宫心海_arm",
+    "baked_bones": 71,
+    "baked_meshes": [
+      {
+        "mesh": "珊瑚宫心海_mesh",
+        "vertices": 22187,
+        "shape_keys": 63,
+        "re_evaluated_keys": 62
+      }
+    ]
+  },
+  "convert_meshes": [
+    {
+      "mesh": "珊瑚宫心海_mesh",
+      "vertices": 22187,
+      "weighted_target_bones": 57,
+      "preserved_non_bone_vgs": [
+        "mmd_edge_scale",
+        "mmd_vertex_order"
+      ],
+      "max_bone_weight_sum_delta": 2.9802322387695312e-08
+    }
+  ],
+  "audit": {
+    "bones_count": 70,
+    "hierarchy_exact_match": true,
+    "issues": [],
+    "center_skew": [],
+    "symmetry_warnings": [],
+    "coincidence_warnings": [],
+    "min_bone_length": {
+      "bone": "L_Finger_5b",
+      "length_m": 0.01961
+    }
+  },
+  "ik_solver_rest_metrics": {
+    "l_wrist_pos_err_mm": 1.254088,
+    "r_wrist_pos_err_mm": 1.288181,
+    "l_foot_pos_err_mm": 1.305757,
+    "r_foot_pos_err_mm": 1.314791,
+    "l_wrist_rot_err_deg": 0.0,
+    "r_wrist_rot_err_deg": 0.0,
+    "l_foot_rot_err_deg": 0.0,
+    "r_foot_rot_err_deg": 0.0,
+    "head_rot_err_deg": 0.0,
+    "pelvis_pos_offset_mm": 0.011333,
+    "pelvis_rot_offset_deg": 0.0,
+    "spine2_rot_offset_deg": 0.0
+  },
+  "anim_mapper_frames": 1,
+  "anim_mapper_bones": 70,
+  "anim_mapper_max_decomp_err_deg": 0.0
+}
