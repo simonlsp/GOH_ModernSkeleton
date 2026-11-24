@@ -30,9 +30,9 @@
 | **骨架审计与权重分析** | [audit_goh_skeleton.py](tools/PyScripts/audit_goh_skeleton.py)、[inspect_rig_weights.py](tools/PyScripts/inspect_rig_weights.py) | 70 骨层级/零约束/对称/关节重合审计及多网格权重分析；见 [audit_and_inspect.md](tools/PyScripts/docs/audit_and_inspect.md) |
 | **8 模型比例统计与 V2 参考骨架** | [Models_20261117_BoneDist_Adult.csv](Models_20261117_BoneDist_Adult.csv)、[Models_20261117_BoneDist_Teen.csv](Models_20261117_BoneDist_Teen.csv)、[GOH_Ref_Skeleton_V2.blend](assets/GOH_Ref_Skeleton_V2.blend) | 无预对齐测定 11 项骨骼节点距离并按各自大腿长归一化；V2 骨架按成女均值调整完成，70 骨方向偏差 `0.0°`、零缩放，已通过 `audit_goh_skeleton.py` 全量审计（详见 [Discussion.md](Discussion.md) 第三节） |
 | **XPS 映射与四阶段对齐** | [XPS_BoneCast.md](XPS_BoneCast.md)、[align_xps_to_goh.py](tools/PyScripts/align_xps_to_goh.py)、[XPS_BoneAlignment.md](XPS_BoneAlignment.md) | Stage 1b 已改写为绕 `goh_lr` 单轴旋转根骨骼 `"root ground"` 对齐 `髋中点 -> 肩中点`，Stage 3a 保留 `"root hips"` 髋中点平移锚定（全流程唯一骨盆相关操作）；`align_xps_to_goh.py` 默认 `DEFAULT_REF_BLEND` 已切换至 `GOH_Ref_Skeleton_V2.blend` |
-| **核心全身 PBIK 求解器** | [goh_ik_core.py](tools/PyScripts/goh_ik_core.py)、[ik_core.md](tools/PyScripts/docs/ik_core.md) | 33 骨合并为 19 逻辑节点；采用 UE5 PBIK + Andy Nicholas Soft-IK + AAOS 限位 + Casiez 1€ 双向零相移平滑 + 10 轮末端抛光；已在 `GOH_Ref_Skeleton_V2.blend` 上通过 `TC0–TC6` 全量测试（[ik_core_test_report.json](tools/TempScripts/ik_core_test_report.json)） |
-| **动画映射与物理模拟** | [goh_anim_mapper.py](tools/PyScripts/goh_anim_mapper.py)、[anim_mapper.md](tools/PyScripts/docs/anim_mapper.md) | `PreRot`/`Rot` Swing-Twist 拆解（零残余误差）、空间对齐 `Helper` 50% SLERP（误差 `<= 0.0154°`）、`Toe`（`±45°`）与 V2 自动标定手指 `0-1` 模板、`Breast_P`/`Butt_P` 零滚转弹簧球棍物理（`"zero"`/`"loop"` 双模式），已在 Blender 5.2 全 70 骨烘焙验证（[anim_mapper_test_report.json](tools/TempScripts/anim_mapper_test_report.json)） |
-| **GOH `.anm` 读取与 IK 适配** | [tools/GOHAnimReader/](tools/GOHAnimReader/README.md) | 纯 NumPy `EANM` (`0x60000`/`0x60001` `FRM2`) 解析/插值/FK/写回库（`z_up_rh` / `blender` / `legacy_goh`），`GOHToIKAdapter` 自动扣除各骨参考朝向、按解剖腿长自适应缩放并输出 `IKFrameInput` 与 `EndEffectorExtras`，已在 [GOH_Ref_Skeleton_V2_Skin_Example.blend](assets/GOH_Ref_Skeleton_V2_Skin_Example.blend) 上跑通 37 帧跑步全管线 |
+| **核心全身 PBIK 求解器** | [goh_ik_core.py](tools/PyScripts/goh_ik_core.py)、[ik_core.md](tools/PyScripts/docs/ik_core.md) | 33 骨合并为 19 逻辑节点；支持三种 `ik_mode`：**`"full_body"`**（默认全骨骼 PBIK + Soft-IK + AAOS 限位 + 1€ 平滑 + 10 轮抛光）、**`"joint_angle"`**（纯关节夹角重定向 + 双踝中点/Root 锚定）与 **`"aim_ik"`**（瞄准专用：`joint_angle` 转移后，基于 `M_Spine_2` 旋转系与锁骨中点物理偏移对上肢做 IK 精修维持握距）；已在 V2 与蒙皮示例资产上跑通 `TC0–TC6` 及 `.anm` 回归测试（[ik_core_test_report.json](tools/TempScripts/ik_core_test_report.json)、[joint_angle_mode_report.json](tools/TempScripts/joint_angle_mode_report.json)、[aim_ik_mode_report.json](tools/TempScripts/aim_ik_mode_report.json)） |
+| **动画映射与物理模拟** | [goh_anim_mapper.py](tools/PyScripts/goh_anim_mapper.py)、[anim_mapper.md](tools/PyScripts/docs/anim_mapper.md) | `PreRot`/`Rot` Swing-Twist 拆解（零残余误差）、空间对齐 `Helper` 50% SLERP（误差 `<= 0.0154°`）、`Toe`（`±45°`）与 V2 自动标定手指 `0-1` 模板、`Breast_P`/`Butt_P` 零滚转弹簧球棍物理（`"zero"`/`"loop"` 双模式），已在 Blender 5.1 全 70 骨烘焙验证（[anim_mapper_test_report.json](tools/TempScripts/anim_mapper_test_report.json)） |
+| **GOH `.anm` 读取与 IK 适配** | [tools/GOHAnimReader/](tools/GOHAnimReader/README.md) | 纯 NumPy `EANM` (`0x60000`/`0x60001` `FRM2`) 解析/插值/FK/写回库（`z_up_rh` / `blender` / `legacy_goh`）；`GOHToIKAdapter` 自动扣除各骨参考朝向、按解剖腿长自适应缩放、提取 `"aim_ik"` 所需的锁骨中点相对手腕物理偏移，并已修复半身叠加缺失 `body` 的世界朝向与 `left/right_hand` 挂点旋转回退问题；已在 [GOH_Ref_Skeleton_V2_Skin_Example.blend](assets/GOH_Ref_Skeleton_V2_Skin_Example.blend) 上通过 Live Bridge 预览跑步（`joint_angle`）与蹲姿步枪瞄准（`aim_ik`） |
 
 ---
 
@@ -41,10 +41,10 @@
 1. **V2 参考骨架与旧版对齐差异备忘**：
    - [assets/GOH_Ref_Skeleton_V2.blend](assets/GOH_Ref_Skeleton_V2.blend) 保持 Voymastina 原始下肢高度定位（`L_Thigh = 0.475082 m`、`L_Toe.z = 0.044384 m`、`Pelvis.z = 1.173777 m`），`L_Knee` 按 `0.9870x` 缩短至 `0.480685 m` 且 `Foot/Toe` 随之上移约 `6.32 mm`（`Toe.z ≈ 0.0507 m`），上身、肩宽、上/小臂与手掌/手指均匹配成女均值。
    - 此前测试 XPS 模型在旧版 `GOH_Ref_Skeleton.blend` 上的实测数据见 [XPS_GOH_SKE_LEN.md](XPS_GOH_SKE_LEN.md)；若后续将 `align_xps_to_goh.py` 切换至 `GOH_Ref_Skeleton_V2.blend`，需通过 `args.ref_blend_path` 传入或更新 `DEFAULT_REF_BLEND`。
-2. **Blender 5.2 环境与桥接注意点**：
-   - Blender Python：`C:\Program Files\Blender Foundation\Blender 5.2\5.2\python\bin\python.exe`（系统 `python` 为 Windows Store 别名）；向 `127.0.0.1:9876/exec` 发请求在沙箱内受阻时需使用 `BypassSandbox: true`。
-   - `blender_live_bridge.py` 执行外部脚本时 `globals()` 中不含 `__file__`，脚本需用 `WORKSPACE` 兜底路径解析；且常驻 Blender 会话会缓存已导入模块，调试更新 `PyScripts` 后测试脚本需调用 `importlib.reload(...)`。
-   - `GOH_Ref_Skeleton_V2.blend` 实测几何约定：正面朝 **`-Y`**，左为 **`+X`**，上为 **`+Z`**；上肢 Rest Pose 为外展约 `55°` 的 A-Pose 且肘部共线笔直，下肢存在约 `2°` 轻微外翻（`goh_ik_core.py` 已自动构造解剖局部基并兼容处理）。
+2. **Blender 环境与桥接注意点**：
+   - 当前主力环境为 **Blender 5.1.0**（`C:\Program Files\Blender Foundation\Blender 5.1\blender.exe` / Python `...\5.1\python\bin\python.exe`；系统 `python` 为 Store 别名在沙箱内不可直接访问）；向 `127.0.0.1:9876/exec` 发请求在沙箱内受 `WinError 10013` 阻断时需使用 `BypassSandbox: true`。
+   - `blender_live_bridge.py` 执行外部脚本时 `globals()` 中不含 `__file__`，脚本需用 `WORKSPACE` 兜底路径解析；且常驻 Blender 会话会缓存已导入模块，调试更新 `PyScripts` / `GOHAnimReader` 后测试脚本需调用 `importlib.reload(...)`。
+   - `GOHRef`（V2）实测几何约定：正面朝 **`-Y`**，左为 **`+X`**，上为 **`+Z`**；上肢 Rest Pose 为外展约 `55°` 的 A-Pose 且肘部共线笔直，下肢存在约 `2°` 轻微外翻（`goh_ik_core.py` 已自动构造解剖局部基并兼容处理）。
    - 切勿在运行中的 Blender 会话里用新建临时 `Scene` 调用 `bpy.data.libraries.write`（曾导致崩溃）；离线导出 `.blend` 请使用无头模式 `blender.exe -b <base.blend> --python <script.py>` + `bpy.ops.wm.save_as_mainfile`。
    - `bone.inherit_scale = "NONE"` 仅隔离子骨对父骨的缩放继承，仍继承 `Armature` 对象整体缩放。
 
@@ -52,9 +52,10 @@
 
 ## 四、下一会话待办（Suggested Next Steps）
 
-1. **主线：接入真实输入数据与带蒙皮角色联调**：
-   - 确认外部输入数据文件格式（JSON / CSV / BVH 等）并编写数据读取适配器，直接驱动 `CorePBIKSolver` → `FullBodyAnimMapper` → `bake_mapped_sequence_to_armature`；
-   - 使用 [convert_mmd_to_goh.py](tools/PyScripts/convert_mmd_to_goh.py)（或转换后的 XPS 70 骨模型）转出带真实蒙皮网格的测试角色，验证不同体型比例下的全身 IK 观感、手掌/手指握拳穿插与胸臀物理阻尼/刚度表现，按需微调 [IK_Params.md](IK_Params.md)。
+1. **主线：动画管线扩展、批量测试与导出适配**：
+   - 在更多半身叠加/转身/换弹/装具`.anm` 样本与不同体型转换角色（MMD / XPS 70 骨模型）上测试 `full_body` / `joint_angle` / `aim_ik` 三种模式表现，必要时基于实测观感微调 [IK_Params.md](IK_Params.md)（如 `aim_clavicle_assist`、手指握持模板与胸臀物理阻尼/刚度）；
+   - 确认目标资产导回游戏引擎所需的动作导出管线（写回 GOH `.anm` / 导出 FBX 等）及批量重映射工具脚本；
+   - 确认后续是否需要处理极少数缺失 `ik_leftright` 仅有 `ik_updown` 的特殊 `.anm` 文件（如载具/炮位/倒地姿态，约 23/1580 个）或其余外部格式接口（JSON/CSV/BVH）。
 2. **并行/资产管线衔接项**：
    - 对改写后的 [align_xps_to_goh.py](tools/PyScripts/align_xps_to_goh.py) 结合 `GOH_Ref_Skeleton_V2.blend` 进行实时对齐回归验证；
    - 编写独立的 XPS 转换脚本 `tools/PyScripts/convert_xps_to_goh.py`（79 骨精简 → 形变烘焙与 Rest Pose 应用 → [XPS_BoneCast.md](XPS_BoneCast.md) 权重重铸与 `0.50:0.50` 滚转拆分 → 对齐 70 骨原点与对称轴向 → `audit_goh_skeleton.py` 全量审计）。

@@ -57,14 +57,18 @@
    - `Pelvis` ← `body`（位置 + 旋转）
    - `M_Spine_2` ← `ik_updown`（旋转）
    - `M_Head` ← `head`（旋转）
-   - `L/R_Wrist` ← `hand_rot1l` / `hand_rot1r`（兼容回退 `hand3l/r`、`left_hand`/`right_hand`）
+   - `L/R_Wrist` ← `hand_rot1l` / `hand_rot1r`（位置支持回退 `hand3l/r`、`left_hand`/`right_hand`；仅当存在 `hand_rot1*` / `hand3*` 时启用 `has_l_wrist_rot` / `has_r_wrist_rot`，回退至武器挂点 `left_hand`/`right_hand` 时跳过未标定腕部旋转，防止反向拧偏前臂）
    - `L/R_Foot` ← `foot3l` / `foot3r`（位置 + 旋转）
    - `L/R_Toe` 折弯角 ← `bone07` / `bone05` 局部俯仰角（若 `.anm` 不含脚趾骨则默认 `0.0°`）
    - 四指 `0-1` 弯曲度 ← `palm3l` / `palm3r` 相对 `palm2` 的局部 Z 轴屈曲角归一化（支持 `finger_curl_override` / `thumb_curl_override` 覆盖）
-2. **Rest Pose 基准扣除**：
+2. **Rest Pose 基准扣除与半身叠加方向修复**：
    - `GOHRestReference.for_arm_directions` 按目标骨架（如 `GOH_Ref_Skeleton_V2` 的 `55°` A-Pose）构造各骨的 GOH 参考世界朝向 $Q_{\text{ref}}^{\text{anm}}(b)$；
-   - 输入四元数统一计算为 $q_{\text{input}}(b, t) = q_{\text{world}}^{\text{blender}}(b, t) \cdot \left(Q_{\text{ref}}^{\text{anm}}(b)\right)^{-1}$，保证目标骨架处于 Rest Pose 时 $q_{\text{input}} = I$。
-3. **尺度与地面锚定**：
+   - 输入四元数统一计算为 $q_{\text{input}}(b, t) = q_{\text{world}}^{\text{blender}}(b, t) \cdot \left(Q_{\text{ref}}^{\text{anm}}(b)\right)^{-1}$，保证目标骨架处于 Rest Pose 时 $q_{\text{input}} = I$；
+   - 当 `.anm` 为**半身叠加动画**（缺失 `body` 但包含 `ik_leftright`）时，`GOHAnim` 会把 `ik_leftright` 当作 `z_up_rh` 根骨求 FK 而丢失 `body` 的 Rest 朝向；`GOHToIKAdapter` 自动通过 `_upper_body_world_fix = pelvis_rot_xyzw * _Q_Z_POS90_XYZW`（经 `_upper_grot` / `_upper_gpos`）将上半身位置与朝向还原至 Blender 竖直世界系。
+3. **瞄准上胸相对偏移提取（供 `"aim_ik"` 模式使用）**：
+   - `_compute_chest_wrist_offset_seq` 在扣除 Rest 后的 `ik_updown` 局部旋转系内，记录手腕相对**左右锁骨头中点 `0.5 * (clavicle_left + clavicle_right)`** 的三维偏移（`l_wrist_chest_offset` / `r_wrist_chest_offset`）；若个别动画缺锁骨则回退到 `ik_updown` 内固定肩线偏移 `[0.0, 0.007, 0.306] m`；
+   - 锚定于锁骨中点而非 `ik_updown` 原点，可规避 GOH 上胸高度（`~0.306 m`）与目标骨架 `M_Spine_2` 高度（`~0.21–0.23 m`）的约 `8 cm` 落差；偏移量仅按全局物理比例 `unit_offset_scale` 换算，不随腿长/臂长缩小，以保持持枪握距。
+4. **尺度与地面锚定**：
    - 默认按原动画解剖腿长（`|foot1 - foot2| + |foot2 - foot3|` 中位数）与目标骨架腿长（`|Thigh - Knee| + |Knee - Foot|`）之比自动自适应缩放（不受蹲姿/跑步抬腿影响；也可传入固定 `scale_m_per_unit`），并以左右髋中点 `foot1l/r` 叠加目标骨架 `Pelvis - HipMid` 旋转偏移得到 `Pelvis` 目标；
    - `anchor_mode="pelvis_xy_ground_z"` 将第 0 帧骨盆 XY 居中至原点，并将全序列最低脚踝高度对齐至目标骨架 `Foot.z` 基准高度。
 

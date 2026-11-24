@@ -4,15 +4,21 @@
 
 ---
 
-## 一、定位、坐标系与输入语义
+## 一、定位、工作模式、坐标系与输入语义
 
-- **定位**：实现 70 骨标准骨架的**离线全身核心 IK 求解**。输出 19 个逻辑节点的世界空间位置与 Rest Pose 相对世界旋转增量，供后续阶段 2（[goh_anim_mapper.py](../goh_anim_mapper.py)）拆解至 `PreRot`/`Rot`/`Helper` 并运行胸臀物理模拟。
+- **定位**：实现 70 骨标准骨架的**离线 IK 求解**。输出 19 个逻辑节点的世界空间位置与 Rest Pose 相对世界旋转增量，供后续阶段 2（[goh_anim_mapper.py](../goh_anim_mapper.py)）拆解至 `PreRot`/`Rot`/`Helper` 并运行胸臀物理模拟。
+- **工作模式选择（`ik_mode` 参数）**：
+  - 支持通过 `IKConfig(ik_mode=...)`、`CorePBIKSolver(skel, ik_mode=...)` 或单次调用 `solve_frame(..., ik_mode=...)` / `solve_sequence(..., ik_mode=...)` 切换工作模式（未识别模式将抛出 `NotImplementedError`）；
+  - **`"full_body"`（模式 1，默认，全骨骼 PBIK）**：完整 19 节点全身 PBIK + Soft-IK + AAOS 限位 + 双向 1€ 平滑 + 10 轮末端抛光。
+  - **`"joint_angle"`（模式 2，纯关节夹角重定向）**：不做末端位置 IK 反解，直接按源动画关节夹角与骨段朝向重定向至 19 逻辑节点（脊柱 `0.45:0.55`、头颈 `0.40:0.60`、单轴铰链肘/膝屈曲夹角 + 弯折面极向量拆分、末端 `Wrist`/`Foot` 限位及轴向扭转耦合，半身叠加动画中缺失骨骼保持 Rest Pose），再由阶段 2 正常拆分 `PreRot`/`Rot`/`Helper`、手指/脚趾及胸臀物理；根位移方面，有脚踝时通过平移 `Pelvis` 使 `L/R_Foot` 中点精准对齐原动画双脚踝中点参考点，无脚踝时以 `Root` 为参考保持恒定。
+  - **`"aim_ik"`（模式 3，瞄准动画专用混合模式）**：结合模式 2 与手部局部 IK。先通过 `"joint_angle"` 完成全身角度转移并提取肘部极向量；随后锁定下肢、骨盆、脊椎与头颈，基于转移后的 `M_Spine_2` 旋转与 `0.5 * (L_Clavicle.head + R_Clavicle.head)` 重建原动画记录的物理手腕相对偏移 `l/r_wrist_chest_offset * aim_offset_scale`，仅对 `Clavicle -> Shoulder -> Elbow -> Wrist` 执行 Soft-IK + 两段式解析对齐与残余跨度锁骨前探（保留手腕角度转移结果并将前臂残余滚转耦合至肩部；序列模式下经 1€ 平滑后再次上肢抛光），从而在目标骨架肩宽/臂长不同时仍维持枪械握持间距与瞄准线不变。
 - **Blender 世界坐标约定**（基于 [GOH_Ref_Skeleton_V2.blend](../../../assets/GOH_Ref_Skeleton_V2.blend) 实测）：
   - 人物正面朝 **`-Y`**，左侧为 **`+X`**，右侧为 **`-X`**，头顶为 **`+Z`**（脚底贴近 `Z = 0`）。
 - **输入接口（`IKFrameInput`）**：
   - 全部输入均为**世界空间绝对值**，且方向以 Rest Pose 为单位四元数基准 $I = (1, 0, 0, 0)$，即目标世界朝向为 `input_quat @ rest_world_rot`。
   - **位置 + 旋转目标**：`Pelvis`、`L/R_Wrist`（手腕关节头）、`L/R_Foot`（踝关节头），其中手脚末端遵循 **`Position > Rotation`** 优先级；
-  - **纯旋转目标**：`M_Spine_2`、`M_Head`（头部不对齐位置）。
+  - **纯旋转目标**：`M_Spine_2`、`M_Head`（头部不对齐位置）；
+  - **附加存在标志与局部量**：`has_pelvis`、`has_legs`、`has_spine2`、`has_head`、`has_l_arm`、`has_r_arm`、`has_l_wrist_rot`、`has_r_wrist_rot`（当原动画仅有武器挂点 `left_hand`/`right_hand` 时置 `False`，避免武器矩阵误扭前臂）、以及供 `"aim_ik"` 使用的 `l_wrist_chest_offset` / `r_wrist_chest_offset`。
   - **硬性微调上限**：`Pelvis` 允许位置 `<= 3 cm`、旋转 `<= 5°` 微调；`M_Spine_2` 允许世界旋转 `<= 5°` 微调。
 
 ---
@@ -115,6 +121,7 @@
 | `soft_ik_softness_m` | `0.008 m` | **Andy Nicholas Soft-IK** 指数缓冲（渐近线为 $D$） |
 | `elbow_preferred_flex_deg` / `knee` | `8.0°` / `4.0°` | **UE5 PBIK `PreferredAngles`** 防直臂/直膝奇异 |
 | `one_euro_min_cutoff_hz` / `beta` / `d_cutoff_hz` | `2.5 Hz` / `0.05` / `1.0 Hz` | **Casiez et al. (2012) One-Euro Filter**（`d_cutoff = 1.0 Hz` 为原论文默认值） |
+| `aim_offset_scale` / `aim_ik_iterations` / `aim_clavicle_assist` | `1.0` / `12` / `0.45` | **`"aim_ik"` 模式专用参数**：保持物理持枪间距（默认不缩放）、局部上肢精修迭代数与锁骨协同比例 |
 | 分级 `stiffness` 表 | `Pelvis 0.98`, `Spine_2 0.92`, `Clavicle 0.85`, `Spine_1 0.80`, `Neck 0.75`, `Thigh 0.55`, `Head 0.50`, `Shoulder 0.45`, `Knee 0.30`, `Elbow 0.25`, `Foot 0.20`, `Wrist 0.15` | [IK_Params.md](../../../IK_Params.md) 结合 **UE5 PBIK 人形惯例**（`Clavicle` `0.7~0.9`、`Spine` 下柔上硬） |
 | 各关节 `JointLimitSpec` | 脊椎 `80°/30°/±30°/±40°`、颈头 `50°/60°/±45°/±75°`、锁骨 `30°/8°/±20°/0°`、肩 `135°/85°/130°/55°/-90°~+70°`、肘 `0°~145°`、腕/前臂 `±75°/20°/35°/±85°`、髋 `120°/25°/45°/25°/±45°`、膝 `0°~140°`、踝 `50°/20°/30°/20°/±15°` | **AAOS / AMA / OpenSim** 生物力学关节活动度标准（见 [IK_Params.md](../../../IK_Params.md)） |
 
@@ -133,3 +140,14 @@
 | **TC4_FootYawWalk** | `40°` 外八步态下左大腿扭转 `25.45°`，评估误差 `0.002 mm`，最大跳变 `5.85°` | `Foot ±15°` 限位成功驱动髋部分担扭转 |
 | **TC5_HeadSpineTwist** | 头部朝向误差 `0.00°`，`M_Spine_2` 微调 `1.56°`，最大跳变 `16.93°` | 头颈 `40:60` 与低 Roll 约束工作正常 |
 | **TC6_ImpossibleTarget** | `Pelvis` 偏移 `0.09 mm / 2.16°`，`M_Spine_2` `1.74°`，限位违例 `0.00°`，跳变 `0.79°` | 不可达矛盾目标下 `Position > Rotation` 与硬钳位零违例 |
+
+### 模式 2 / 模式 3 真实 GOH `.anm` 回归验证（Blender 5.1.0）
+
+通过 [test_ik_modes.py](../../TempScripts/test_ik_modes.py)、[test_joint_angle_mode.py](../../TempScripts/test_joint_angle_mode.py) 与 [test_aim_ik_mode.py](../../TempScripts/test_aim_ik_mode.py) 在 [GOH_Ref_Skeleton_V2.blend](../../../assets/GOH_Ref_Skeleton_V2.blend) 与 [GOH_Ref_Skeleton_V2_Skin_Example.blend](../../../assets/GOH_Ref_Skeleton_V2_Skin_Example.blend) 上验证通过：
+
+- **`joint_angle`（`anim_run_empty_all.anm`，37 帧）**：双踝中点误差 `3.3e-05 mm`，左肘弯曲角 `68.76° -> 68.75°`，70 骨拆解误差 `0.0°`；半身 `anim_sprint_gun_2hand_up.anm` 下肢与 `Pelvis` 保持 Rest Pose（`0.0` 偏移/旋转）。
+- **`aim_ik`（`squat_assault-fire_rifle.anm`，11 帧全身瞄准）**：
+  - V2 参考骨架：左/右腕相对上胸偏移误差 `0.8355 / 0.0002 mm`，双手握持间距误差由 `joint_angle` 的 `160.06 mm` 降至 **`0.37 mm`**；
+  - 带蒙皮示例骨架（珊瑚宫心海）：左/右腕偏移误差 `0.3097 / 0.0002 mm`，握持间距误差 **`0.14 mm`**（已通过 Live Bridge 推送至视口预览）。
+- **`aim_ik`（`stand_assault-fire_rifle_up.anm`，8 帧半身瞄准）**：左/右腕误差 `1.6023 / 0.0002 mm`（V2）/ `0.9651 / 0.0829 mm`（蒙皮示例），握距误差降至 `0.86 mm` / `0.57 mm`，下肢及 `Pelvis` 严格保持 `0.0` 偏移。
+- **`aim_ik`（`anim_sprint_gun_2hand_up.anm`，94 帧半身持枪跑，`right_hand` 回退）**：左/右腕误差 `0.3506 / 0.0004 mm`（V2）/ `0.4437 / 0.0003 mm`（蒙皮示例），70 骨拆解误差 `0.0°`。

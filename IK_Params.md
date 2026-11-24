@@ -12,6 +12,9 @@
 
 | 参数名 | 适用对象 | 当前数值 | 来源与说明 |
 | :--- | :--- | :--- | :--- |
+| `ik_mode` | `CorePBIKSolver` 工作模式 | `"full_body"`（全骨骼 IK，默认） / `"joint_angle"`（纯关节夹角重定向） / `"aim_ik"`（瞄准专用混合模式） | **讨论确认**（支持全骨骼 PBIK、纯关节角 FK 重定向、以及“关节角转移 + 上胸/锁骨中点相对手位 IK 微调”的瞄准模式） |
+| `aim_offset_scale` | `aim_ik` 模式手部相对偏移 | `1.0`（物理尺寸不变） | **讨论确认**（按原动画物理米制 `unit_offset_scale` 保留双持枪械握距，不随角色臂长/腿长自动缩放，可按需手动微调） |
+| `aim_ik_iterations` / `aim_clavicle_assist` | `aim_ik` 上肢局部微调 | `12` 轮 / 锁骨协同 `0.45` | **试验确定**（锁定躯干与下肢，仅微调 `Clavicle->Shoulder->Elbow->Wrist` 收敛至不变的相对瞄准手位） |
 | `pelvis_max_pos_offset` | `Pelvis` | `0.03 m` (`3 cm`) | **讨论确认**（用户指定微调上限） |
 | `pelvis_max_rot_offset` | `Pelvis` | `5.0°` | **讨论确认**（用户指定微调上限） |
 | `spine2_max_rot_offset` | `M_Spine_2` | `5.0°` | **讨论确认**（用户指定微调上限） |

@@ -10,10 +10,12 @@ import numpy as np
 
 from .goh_anim import (
     COORD_SPACE_BLENDER,
+    _Q_Z_POS90_XYZW,
     GOHAnim,
     quat_conj_xyzw,
     quat_mul_xyzw,
     quat_normalize_xyzw,
+    quat_rotate_vec_xyzw,
 )
 
 # Candidate bone names ordered by priority (supports standard and GAN_ prefixed skeletons)
@@ -21,6 +23,12 @@ ANM_BONE_ALIASES: dict[str, tuple[str, ...]] = {
     "pelvis": ("body", "gan_body"),
     "spine2": ("ik_updown", "gan_ik_updown"),
     "head": ("head", "gan_head"),
+    "l_clavicle": ("clavicle_left", "gan_clavicle_left"),
+    "r_clavicle": ("clavicle_right", "gan_clavicle_right"),
+    "l_shoulder": ("hand1l", "gan_hand1l"),
+    "r_shoulder": ("hand1r", "gan_hand1r"),
+    "l_elbow": ("hand2l", "gan_hand2l"),
+    "r_elbow": ("hand2r", "gan_hand2r"),
     "l_wrist": ("hand_rot1l", "hand3l", "left_hand", "gan_hand_rot1l", "gan_hand3l", "gan_left_hand"),
     "r_wrist": ("hand_rot1r", "hand3r", "right_hand", "gan_hand_rot1r", "gan_hand3r", "gan_right_hand"),
     "l_foot": ("foot3l", "gan_foot3l"),
@@ -31,8 +39,6 @@ ANM_BONE_ALIASES: dict[str, tuple[str, ...]] = {
     "r_thigh": ("foot1r", "gan_foot1r"),
     "l_knee": ("foot2l", "gan_foot2l"),
     "r_knee": ("foot2r", "gan_foot2r"),
-    "l_shoulder": ("hand1l", "gan_hand1l"),
-    "r_shoulder": ("hand1r", "gan_hand1r"),
     "l_thumb": ("palm1l", "gan_palm1l"),
     "r_thumb": ("palm1r", "gan_palm1r"),
     "l_finger_knuckle": ("palm2l", "gan_palm2l"),
@@ -175,10 +181,11 @@ class GOHToIKAdapter:
         scale_m_per_unit: float | None = None,
         anchor_mode: str = "pelvis_xy_ground_z",
         sole_offset_m: float = 0.05,
+        require_full_body: bool = False,
     ):
         if anm.coord_space != COORD_SPACE_BLENDER:
             raise ValueError("GOHToIKAdapter requires GOHAnim loaded with coord_space='blender'.")
-        if not anm.has_full_body():
+        if require_full_body and not anm.has_full_body():
             raise ValueError(
                 f"Animation '{anm.filepath}' does not contain full-body bones (body + both legs); "
                 "upper-body overlay clips cannot drive full-body IK directly."
@@ -186,6 +193,19 @@ class GOHToIKAdapter:
 
         self.anm = anm
         self.bones = {key: self._resolve_alias(key) for key in ANM_BONE_ALIASES}
+        self.has_pelvis = self.bones["pelvis"] is not None
+        self.has_legs = all(
+            self.bones[k] is not None
+            for k in ("l_thigh", "l_knee", "l_foot", "r_thigh", "r_knee", "r_foot")
+        )
+        self.has_spine2 = self.bones["spine2"] is not None
+        self.has_head = self.bones["head"] is not None
+        self.has_l_arm = all(self.bones[k] is not None for k in ("l_shoulder", "l_elbow", "l_wrist"))
+        self.has_r_arm = all(self.bones[k] is not None for k in ("r_shoulder", "r_elbow", "r_wrist"))
+        # left_hand/right_hand are weapon-mount sockets in human.mdl with uncalibrated orientations;
+        # only treat wrist rotation as valid when an anatomical wrist bone (hand_rot1* / hand3*) exists.
+        self.has_l_wrist_rot = self.bones["l_wrist"] not in (None, "left_hand", "gan_left_hand")
+        self.has_r_wrist_rot = self.bones["r_wrist"] not in (None, "right_hand", "gan_right_hand")
 
         # Reference orientations in Blender Rest Pose
         l_arm_dir = None
@@ -225,10 +245,17 @@ class GOHToIKAdapter:
         self.ref_ankle_z = 0.5 * (ref_l_foot_z + ref_r_foot_z)
         self.pelvis_from_hip_offset = ref_pelvis_head - ref_hip_mid
 
-        # Compute post-scale multiplier from anatomical leg length (invariant to crouch/run pose)
+        # Compute post-scale multiplier from anatomical leg length (invariant to crouch/run pose).
+        # Chest-relative aiming hand offsets keep pure unit conversion (unit_offset_scale) so weapon
+        # grip separation does not shrink/grow with character leg length when scale_m_per_unit is None.
+        self.unit_offset_scale = (
+            float(scale_m_per_unit) / max(anm.scale_m_per_unit, 1e-9)
+            if scale_m_per_unit is not None
+            else 1.0
+        )
         if scale_m_per_unit is not None:
-            self.extra_scale = float(scale_m_per_unit) / max(anm.scale_m_per_unit, 1e-9)
-        else:
+            self.extra_scale = self.unit_offset_scale
+        elif self.has_legs:
             l_th_p = anm.get_global_pos(self.bones["l_thigh"])
             l_kn_p = anm.get_global_pos(self.bones["l_knee"])
             l_ft_p = anm.get_global_pos(self.bones["l_foot"])
@@ -240,9 +267,24 @@ class GOHToIKAdapter:
                 + float(np.median(np.linalg.norm(r_kn_p - r_th_p, axis=-1) + np.linalg.norm(r_ft_p - r_kn_p, axis=-1)))
             )
             self.extra_scale = ref_leg_len / max(anm_leg_len, 0.2)
+        else:
+            self.extra_scale = 1.0
 
         self.anchor_mode = anchor_mode
         self.sole_offset_m = float(sole_offset_m)
+        self._ref_pelvis_head = ref_pelvis_head
+        self._target_skel = target_skel
+
+        # Half-body overlay clips omit `body`, so GOHAnim evaluates `ik_leftright` -> upper body
+        # in raw z_up_rh root orientation instead of `body`'s Rest frame. Restore `body` Rest frame
+        # (pelvis_rest * _Q_Z_POS90) so upper-body bones stay upright in Blender space.
+        has_ik_lr = anm.is_bone_exist("ik_leftright") or anm.is_bone_exist("gan_ik_leftright")
+        if (not self.has_pelvis) and has_ik_lr:
+            self._upper_body_world_fix: np.ndarray | None = quat_normalize_xyzw(
+                quat_mul_xyzw(self.rest_ref.pelvis_rot_xyzw, _Q_Z_POS90_XYZW)
+            )
+        else:
+            self._upper_body_world_fix = None
 
     def _resolve_alias(self, key: str) -> str | None:
         for cand in ANM_BONE_ALIASES[key]:
@@ -250,9 +292,23 @@ class GOHToIKAdapter:
                 return cand
         return None
 
-    def _delta_quat_seq(self, anm_bone: str, ref_rot_xyzw: np.ndarray) -> np.ndarray:
-        """Compute input_quat(t) = q_world_anm(t) * inv(q_rest_ref) in xyzw."""
+    def _upper_grot(self, anm_bone: str) -> np.ndarray:
         grot = self.anm.get_global_rot(anm_bone).astype(np.float64)
+        if self._upper_body_world_fix is None:
+            return grot
+        fix = np.broadcast_to(self._upper_body_world_fix, grot.shape)
+        return quat_normalize_xyzw(quat_mul_xyzw(fix, grot))
+
+    def _upper_gpos(self, anm_bone: str) -> np.ndarray:
+        gpos = self.anm.get_global_pos(anm_bone).astype(np.float64)
+        if self._upper_body_world_fix is None:
+            return gpos
+        fix = np.broadcast_to(self._upper_body_world_fix, (gpos.shape[0], 4))
+        return quat_rotate_vec_xyzw(fix, gpos)
+
+    def _delta_quat_seq(self, anm_bone: str, ref_rot_xyzw: np.ndarray, apply_upper_fix: bool = False) -> np.ndarray:
+        """Compute input_quat(t) = q_world_anm(t) * inv(q_rest_ref) in xyzw."""
+        grot = self._upper_grot(anm_bone) if apply_upper_fix else self.anm.get_global_rot(anm_bone).astype(np.float64)
         ref_inv = np.broadcast_to(quat_conj_xyzw(ref_rot_xyzw), grot.shape)
         return quat_normalize_xyzw(quat_mul_xyzw(grot, ref_inv))
 
@@ -276,6 +332,68 @@ class GOHToIKAdapter:
         ang_deg = np.degrees(2.0 * np.arctan2(np.abs(lrot[:, 2]), np.maximum(lrot[:, 3], 1e-6)))
         return np.clip(ang_deg / 110.0, 0.0, 1.0)
 
+    def _compute_clavicle_rot_seq(self, side: str, spine2_rot: np.ndarray) -> np.ndarray | None:
+        """Compute world-delta clavicle rotation from clavicle->hand1 vector in chest space."""
+        from .goh_anim import quat_rotate_vec_xyzw
+
+        clav_b = self.bones[f"{side}_clavicle"]
+        sh_b = self.bones[f"{side}_shoulder"]
+        if clav_b is None or sh_b is None or not self.has_spine2:
+            return None
+
+        # Neutral clavicle->hand1 direction in human.mdl chest space (Blender axes)
+        rest_dir = np.array([0.997 if side == "l" else -0.997, -0.017, -0.076], dtype=np.float64)
+        rest_dir /= np.linalg.norm(rest_dir)
+
+        v_w = self._upper_gpos(sh_b) - self._upper_gpos(clav_b)
+        v_chest = quat_rotate_vec_xyzw(quat_conj_xyzw(spine2_rot), v_w)
+        n_frames = self.anm.FrameCount
+        out = np.zeros((n_frames, 4), dtype=np.float64)
+        for fi in range(n_frames):
+            vc = v_chest[fi]
+            nrm = float(np.linalg.norm(vc))
+            if nrm < 1e-6:
+                q_rel = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            else:
+                vc = vc / nrm
+                cross = np.cross(rest_dir, vc)
+                dot = float(np.clip(np.dot(rest_dir, vc), -1.0, 1.0))
+                if float(np.linalg.norm(cross)) < 1e-6:
+                    q_rel = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+                else:
+                    q_rel = quat_normalize_xyzw(np.array([cross[0], cross[1], cross[2], 1.0 + dot], dtype=np.float64))
+            out[fi] = quat_normalize_xyzw(quat_mul_xyzw(spine2_rot[fi], q_rel))
+        return out
+
+    def _compute_chest_wrist_offset_seq(self, side: str, spine2_rot: np.ndarray) -> np.ndarray | None:
+        """Compute wrist offset from clavicle midpoint in Rest-subtracted upper-chest frame (meters).
+
+        Anchoring to ``0.5 * (clavicle_left + clavicle_right)`` in ``ik_updown``'s delta rotation frame
+        avoids torso-height mismatch (~30.6 cm GOH chest span vs ~22 cm target chest span) and handles
+        half-body overlay clips where ``body`` is absent.
+        """
+        from .goh_anim import quat_rotate_vec_xyzw
+
+        wrist_b = self.bones[f"{side}_wrist"]
+        if wrist_b is None or not self.has_spine2:
+            return None
+
+        scale = self.unit_offset_scale
+        p_wrist = self._upper_gpos(wrist_b) * scale
+        l_clav = self.bones["l_clavicle"]
+        r_clav = self.bones["r_clavicle"]
+        if l_clav is not None and r_clav is not None:
+            p_clav_mid = 0.5 * (self._upper_gpos(l_clav) + self._upper_gpos(r_clav)) * scale
+        else:
+            p_sp2 = self._upper_gpos(self.bones["spine2"]) * scale
+            # Fallback clavicle-midpoint height inside ik_updown frame (human.mdl verified: [0, 0.007, 0.306] m)
+            default_sp2_to_clav = np.array([0.0, 0.007, 0.306], dtype=np.float64) * scale
+            p_clav_mid = p_sp2 + quat_rotate_vec_xyzw(
+                spine2_rot, np.broadcast_to(default_sp2_to_clav, (self.anm.FrameCount, 3))
+            )
+
+        return quat_rotate_vec_xyzw(quat_conj_xyzw(spine2_rot), p_wrist - p_clav_mid)
+
     def build_ik_sequence(
         self,
         frame_indices: list[int] | None = None,
@@ -286,50 +404,102 @@ class GOHToIKAdapter:
         from mathutils import Quaternion, Vector
         from goh_anim_mapper import EndEffectorExtras
         from goh_ik_core import IKFrameInput
-
-        # Use hip midpoint (foot1l/foot1r) + rotated (Pelvis - HipMid) offset for Pelvis target
-        hip_mid_pos = 0.5 * (
-            self.anm.get_global_pos(self.bones["l_thigh"]).astype(np.float64)
-            + self.anm.get_global_pos(self.bones["r_thigh"]).astype(np.float64)
-        ) * self.extra_scale
-        l_wrist_pos = self.anm.get_global_pos(self.bones["l_wrist"]).astype(np.float64) * self.extra_scale
-        r_wrist_pos = self.anm.get_global_pos(self.bones["r_wrist"]).astype(np.float64) * self.extra_scale
-        l_foot_pos = self.anm.get_global_pos(self.bones["l_foot"]).astype(np.float64) * self.extra_scale
-        r_foot_pos = self.anm.get_global_pos(self.bones["r_foot"]).astype(np.float64) * self.extra_scale
-
-        pelvis_rot = self._delta_quat_seq(self.bones["pelvis"], self.rest_ref.pelvis_rot_xyzw)
         from .goh_anim import quat_rotate_vec_xyzw
-        pelvis_pos = hip_mid_pos + quat_rotate_vec_xyzw(
-            pelvis_rot,
-            np.broadcast_to(self.pelvis_from_hip_offset, hip_mid_pos.shape),
+
+        n_frames = self.anm.FrameCount
+        ident_seq = np.tile(np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64), (n_frames, 1))
+        zero_pos = np.zeros((n_frames, 3), dtype=np.float64)
+
+        pelvis_rot = (
+            self._delta_quat_seq(self.bones["pelvis"], self.rest_ref.pelvis_rot_xyzw)
+            if self.has_pelvis
+            else ident_seq.copy()
+        )
+        spine2_rot = (
+            self._delta_quat_seq(self.bones["spine2"], self.rest_ref.spine2_rot_xyzw, apply_upper_fix=True)
+            if self.has_spine2
+            else ident_seq.copy()
+        )
+        head_rot = (
+            self._delta_quat_seq(self.bones["head"], self.rest_ref.head_rot_xyzw, apply_upper_fix=True)
+            if self.has_head
+            else ident_seq.copy()
         )
 
-        # Align XY to frame 0 pelvis and Z so lowest foot ankle sits near target ankle height
-        if self.anchor_mode == "pelvis_xy_ground_z":
-            xy_shift = np.array([pelvis_pos[0, 0], pelvis_pos[0, 1], 0.0], dtype=np.float64)
-            min_foot_z = float(min(np.min(l_foot_pos[:, 2]), np.min(r_foot_pos[:, 2])))
-            z_shift = self.ref_ankle_z - min_foot_z
-            shift = np.array([xy_shift[0], xy_shift[1], -z_shift], dtype=np.float64)
-            pelvis_pos -= shift
-            l_wrist_pos -= shift
-            r_wrist_pos -= shift
-            l_foot_pos -= shift
-            r_foot_pos -= shift
+        def _pos_or_zero(key: str, apply_upper_fix: bool = False) -> np.ndarray:
+            b = self.bones[key]
+            if not b:
+                return zero_pos.copy()
+            raw = self._upper_gpos(b) if apply_upper_fix else self.anm.get_global_pos(b).astype(np.float64)
+            return raw * self.extra_scale
 
-        spine2_rot = self._delta_quat_seq(self.bones["spine2"], self.rest_ref.spine2_rot_xyzw)
-        head_rot = self._delta_quat_seq(self.bones["head"], self.rest_ref.head_rot_xyzw)
-        l_wrist_rot = self._delta_quat_seq(self.bones["l_wrist"], self.rest_ref.l_wrist_rot_xyzw)
-        r_wrist_rot = self._delta_quat_seq(self.bones["r_wrist"], self.rest_ref.r_wrist_rot_xyzw)
-        l_foot_rot = self._delta_quat_seq(self.bones["l_foot"], self.rest_ref.l_foot_rot_xyzw)
-        r_foot_rot = self._delta_quat_seq(self.bones["r_foot"], self.rest_ref.r_foot_rot_xyzw)
+        l_clav_rot = self._compute_clavicle_rot_seq("l", spine2_rot)
+        r_clav_rot = self._compute_clavicle_rot_seq("r", spine2_rot)
+
+        l_sh_pos = _pos_or_zero("l_shoulder", apply_upper_fix=True)
+        l_el_pos = _pos_or_zero("l_elbow", apply_upper_fix=True)
+        l_wr_pos = _pos_or_zero("l_wrist", apply_upper_fix=True)
+        r_sh_pos = _pos_or_zero("r_shoulder", apply_upper_fix=True)
+        r_el_pos = _pos_or_zero("r_elbow", apply_upper_fix=True)
+        r_wr_pos = _pos_or_zero("r_wrist", apply_upper_fix=True)
+        l_th_pos = _pos_or_zero("l_thigh")
+        l_kn_pos = _pos_or_zero("l_knee")
+        l_ft_pos = _pos_or_zero("l_foot")
+        r_th_pos = _pos_or_zero("r_thigh")
+        r_kn_pos = _pos_or_zero("r_knee")
+        r_ft_pos = _pos_or_zero("r_foot")
+
+        if self.has_legs:
+            hip_mid_pos = 0.5 * (l_th_pos + r_th_pos)
+            pelvis_pos = hip_mid_pos + quat_rotate_vec_xyzw(
+                pelvis_rot,
+                np.broadcast_to(self.pelvis_from_hip_offset, hip_mid_pos.shape),
+            )
+            if self.anchor_mode == "pelvis_xy_ground_z":
+                xy_shift = np.array([pelvis_pos[0, 0], pelvis_pos[0, 1], 0.0], dtype=np.float64)
+                min_foot_z = float(min(np.min(l_ft_pos[:, 2]), np.min(r_ft_pos[:, 2])))
+                z_shift = self.ref_ankle_z - min_foot_z
+                shift = np.array([xy_shift[0], xy_shift[1], -z_shift], dtype=np.float64)
+                for arr in (
+                    pelvis_pos, l_sh_pos, l_el_pos, l_wr_pos,
+                    r_sh_pos, r_el_pos, r_wr_pos,
+                    l_th_pos, l_kn_pos, l_ft_pos,
+                    r_th_pos, r_kn_pos, r_ft_pos,
+                ):
+                    arr -= shift
+        else:
+            pelvis_pos = np.broadcast_to(self._ref_pelvis_head, (n_frames, 3)).copy()
+
+        l_wrist_rot = (
+            self._delta_quat_seq(self.bones["l_wrist"], self.rest_ref.l_wrist_rot_xyzw, apply_upper_fix=True)
+            if self.has_l_arm
+            else ident_seq.copy()
+        )
+        r_wrist_rot = (
+            self._delta_quat_seq(self.bones["r_wrist"], self.rest_ref.r_wrist_rot_xyzw, apply_upper_fix=True)
+            if self.has_r_arm
+            else ident_seq.copy()
+        )
+        l_foot_rot = (
+            self._delta_quat_seq(self.bones["l_foot"], self.rest_ref.l_foot_rot_xyzw)
+            if self.has_legs
+            else ident_seq.copy()
+        )
+        r_foot_rot = (
+            self._delta_quat_seq(self.bones["r_foot"], self.rest_ref.r_foot_rot_xyzw)
+            if self.has_legs
+            else ident_seq.copy()
+        )
 
         l_toe_seq = self._extract_toe_deg_seq("l")
         r_toe_seq = self._extract_toe_deg_seq("r")
         l_fcurl_seq = self._extract_finger_curl_seq("l")
         r_fcurl_seq = self._extract_finger_curl_seq("r")
+        l_wrist_chest_off = self._compute_chest_wrist_offset_seq("l", spine2_rot)
+        r_wrist_chest_off = self._compute_chest_wrist_offset_seq("r", spine2_rot)
 
         if frame_indices is None:
-            frame_indices = list(range(self.anm.FrameCount))
+            frame_indices = list(range(n_frames))
 
         ik_inputs: list[IKFrameInput] = []
         extras_list: list[EndEffectorExtras] = []
@@ -340,14 +510,42 @@ class GOHToIKAdapter:
                     pelvis_rot=Quaternion(_xyzw_to_wxyz_tuple(pelvis_rot[fi])),
                     spine2_rot=Quaternion(_xyzw_to_wxyz_tuple(spine2_rot[fi])),
                     head_rot=Quaternion(_xyzw_to_wxyz_tuple(head_rot[fi])),
-                    l_wrist_pos=Vector(l_wrist_pos[fi].tolist()),
+                    l_wrist_pos=Vector(l_wr_pos[fi].tolist()),
                     l_wrist_rot=Quaternion(_xyzw_to_wxyz_tuple(l_wrist_rot[fi])),
-                    r_wrist_pos=Vector(r_wrist_pos[fi].tolist()),
+                    r_wrist_pos=Vector(r_wr_pos[fi].tolist()),
                     r_wrist_rot=Quaternion(_xyzw_to_wxyz_tuple(r_wrist_rot[fi])),
-                    l_foot_pos=Vector(l_foot_pos[fi].tolist()),
+                    l_foot_pos=Vector(l_ft_pos[fi].tolist()),
                     l_foot_rot=Quaternion(_xyzw_to_wxyz_tuple(l_foot_rot[fi])),
-                    r_foot_pos=Vector(r_foot_pos[fi].tolist()),
+                    r_foot_pos=Vector(r_ft_pos[fi].tolist()),
                     r_foot_rot=Quaternion(_xyzw_to_wxyz_tuple(r_foot_rot[fi])),
+                    has_pelvis=self.has_pelvis,
+                    has_legs=self.has_legs,
+                    has_spine2=self.has_spine2,
+                    has_head=self.has_head,
+                    has_l_arm=self.has_l_arm,
+                    has_r_arm=self.has_r_arm,
+                    has_l_wrist_rot=self.has_l_wrist_rot,
+                    has_r_wrist_rot=self.has_r_wrist_rot,
+                    l_clavicle_rot=(
+                        Quaternion(_xyzw_to_wxyz_tuple(l_clav_rot[fi])) if l_clav_rot is not None else None
+                    ),
+                    r_clavicle_rot=(
+                        Quaternion(_xyzw_to_wxyz_tuple(r_clav_rot[fi])) if r_clav_rot is not None else None
+                    ),
+                    l_shoulder_pos=Vector(l_sh_pos[fi].tolist()) if self.has_l_arm else None,
+                    l_elbow_pos=Vector(l_el_pos[fi].tolist()) if self.has_l_arm else None,
+                    r_shoulder_pos=Vector(r_sh_pos[fi].tolist()) if self.has_r_arm else None,
+                    r_elbow_pos=Vector(r_el_pos[fi].tolist()) if self.has_r_arm else None,
+                    l_thigh_pos=Vector(l_th_pos[fi].tolist()) if self.has_legs else None,
+                    l_knee_pos=Vector(l_kn_pos[fi].tolist()) if self.has_legs else None,
+                    r_thigh_pos=Vector(r_th_pos[fi].tolist()) if self.has_legs else None,
+                    r_knee_pos=Vector(r_kn_pos[fi].tolist()) if self.has_legs else None,
+                    l_wrist_chest_offset=(
+                        Vector(l_wrist_chest_off[fi].tolist()) if l_wrist_chest_off is not None else None
+                    ),
+                    r_wrist_chest_offset=(
+                        Vector(r_wrist_chest_off[fi].tolist()) if r_wrist_chest_off is not None else None
+                    ),
                 )
             )
             lf = float(finger_curl_override) if finger_curl_override is not None else float(l_fcurl_seq[fi])
@@ -372,8 +570,14 @@ def extract_ik_sequence_from_anm(
     target_skel: Any = None,
     scale_m_per_unit: float | None = None,
     frame_indices: list[int] | None = None,
+    require_full_body: bool = False,
 ) -> tuple[list[Any], list[Any]]:
     """Convenience wrapper: load .anm in Blender coordinates and build IK + Extras sequences."""
     anm = GOHAnim(anm_path, coord_space=COORD_SPACE_BLENDER, scale_m_per_unit=0.05)
-    adapter = GOHToIKAdapter(anm, target_skel=target_skel, scale_m_per_unit=scale_m_per_unit)
+    adapter = GOHToIKAdapter(
+        anm,
+        target_skel=target_skel,
+        scale_m_per_unit=scale_m_per_unit,
+        require_full_body=require_full_body,
+    )
     return adapter.build_ik_sequence(frame_indices=frame_indices)

@@ -1,0 +1,20 @@
+{
+  "supported_modes": [
+    "full_body",
+    "joint_angle",
+    "aim_ik"
+  ],
+  "run_full_body_joint_angle": {
+    "frames": 37,
+    "max_ankle_midpoint_err_mm": 3.3e-05,
+    "f0_src_l_elbow_bend_deg": 68.76,
+    "f0_out_l_elbow_bend_deg": 68.75,
+    "max_decomp_err_deg": 0.0
+  },
+  "sprint_up_half_body_joint_angle": {
+    "frames": 94,
+    "max_pelvis_drift_mm": 0.0,
+    "max_lower_body_rot_deg": 0.0,
+    "max_decomp_err_deg": 0.0
+  }
+}

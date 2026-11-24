@@ -1,0 +1,34 @@
+{
+  "supported_modes": [
+    "full_body",
+    "joint_angle",
+    "aim_ik"
+  ],
+  "squat_assault_fire_rifle": {
+    "frames": 11,
+    "max_l_aim_err_mm": 0.3097,
+    "max_r_aim_err_mm": 0.0002,
+    "src_f0_grip_mm": 299.48,
+    "joint_angle_max_grip_err_mm": 161.47,
+    "aim_ik_max_grip_err_mm": 0.14,
+    "max_decomp_err_deg": 0.0
+  },
+  "stand_assault_fire_rifle_up": {
+    "frames": 8,
+    "max_l_aim_err_mm": 0.9651,
+    "max_r_aim_err_mm": 0.0829,
+    "src_f0_grip_mm": 386.23,
+    "joint_angle_max_grip_err_mm": 182.22,
+    "aim_ik_max_grip_err_mm": 0.57,
+    "max_pelvis_drift_mm": 0.0,
+    "max_lower_rot_deg": 0.0,
+    "max_decomp_err_deg": 0.0
+  },
+  "sprint_gun_2hand_up": {
+    "frames": 94,
+    "max_l_aim_err_mm": 0.4437,
+    "max_r_aim_err_mm": 0.0003,
+    "max_decomp_err_deg": 0.0
+  },
+  "aim_offset_scale_0_8_grip_ratio": 0.7962
+}

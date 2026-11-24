@@ -127,6 +127,9 @@ class JointLimitSpec:
 class IKConfig:
     """Solver configuration grounded in Unreal PBIK, Final IK, AAOS, and 1-Euro Filter."""
 
+    # --- Solver Working Mode ---
+    ik_mode: str = "full_body"
+
     # --- Global PBIK Solver Settings (Unreal FRigUnit_PBIK defaults) ---
     iterations: int = 24  # UE5 PBIK default=20 (recommended 16~32 for multi-limb FBIK)
     max_angle_deg: float = 30.0  # UE5 PBIK MaxAngle default=30.0 deg/iter
@@ -151,6 +154,11 @@ class IKConfig:
     elbow_preferred_flex_deg: float = 8.0
     knee_preferred_flex_deg: float = 4.0
     preferred_angle_gain: float = 0.15
+
+    # --- Aim-IK Refinement Settings ("aim_ik" mode) ---
+    aim_offset_scale: float = 1.0  # Physical scale for chest-relative hand offset (1.0 keeps weapon size)
+    aim_ik_iterations: int = 12  # Upper-limb IK iterations starting from joint_angle transfer
+    aim_clavicle_assist: float = 0.45  # Clavicle pull ratio to close residual over-reach gap
 
     # --- Warm Start & Offline One-Euro Temporal Smoothing (Casiez 2012) ---
     warm_start: bool = True
@@ -621,6 +629,30 @@ class IKFrameInput:
     r_foot_pos: Vector
     r_foot_rot: Quaternion
 
+    # Optional bone presence flags and raw joint landmarks for "joint_angle" mode
+    has_pelvis: bool = True
+    has_legs: bool = True
+    has_spine2: bool = True
+    has_head: bool = True
+    has_l_arm: bool = True
+    has_r_arm: bool = True
+    has_l_wrist_rot: bool = True
+    has_r_wrist_rot: bool = True
+    l_clavicle_rot: Optional[Quaternion] = None
+    r_clavicle_rot: Optional[Quaternion] = None
+    l_shoulder_pos: Optional[Vector] = None
+    l_elbow_pos: Optional[Vector] = None
+    r_shoulder_pos: Optional[Vector] = None
+    r_elbow_pos: Optional[Vector] = None
+    l_thigh_pos: Optional[Vector] = None
+    l_knee_pos: Optional[Vector] = None
+    r_thigh_pos: Optional[Vector] = None
+    r_knee_pos: Optional[Vector] = None
+
+    # Optional hand offsets in upper-chest (ik_updown / M_Spine_2) local frame for "aim_ik" mode
+    l_wrist_chest_offset: Optional[Vector] = None
+    r_wrist_chest_offset: Optional[Vector] = None
+
 
 @dataclass
 class IKFrameResult:
@@ -687,15 +719,47 @@ def smooth_quaternion_sequence_zero_phase(
 
 
 # ---------------------------------------------------------------------------
+# Working Mode Registry
+# ---------------------------------------------------------------------------
+
+IK_MODE_FULL_BODY = "full_body"
+IK_MODE_JOINT_ANGLE = "joint_angle"
+IK_MODE_AIM_IK = "aim_ik"
+SUPPORTED_IK_MODES: Tuple[str, ...] = (
+    IK_MODE_FULL_BODY,
+    IK_MODE_JOINT_ANGLE,
+    IK_MODE_AIM_IK,
+)
+
+
+def validate_ik_mode(ik_mode: str) -> str:
+    """Validate and normalize an IK solver working mode identifier."""
+    if not isinstance(ik_mode, str):
+        raise TypeError(f"ik_mode must be a str, got {type(ik_mode).__name__}.")
+    mode = ik_mode.strip().lower()
+    if mode not in SUPPORTED_IK_MODES:
+        raise NotImplementedError(
+            f"Unsupported ik_mode '{ik_mode}'. Supported modes: {SUPPORTED_IK_MODES}"
+        )
+    return mode
+
+
+# ---------------------------------------------------------------------------
 # Core PBIK Solver
 # ---------------------------------------------------------------------------
 
 class CorePBIKSolver:
     """Position-Based Full-Body IK solver operating on LogicalSkeleton."""
 
-    def __init__(self, skel: LogicalSkeleton, cfg: Optional[IKConfig] = None):
+    def __init__(
+        self,
+        skel: LogicalSkeleton,
+        cfg: Optional[IKConfig] = None,
+        ik_mode: Optional[str] = None,
+    ):
         self.skel = skel
         self.cfg = cfg or skel.cfg
+        self.ik_mode = validate_ik_mode(ik_mode if ik_mode is not None else self.cfg.ik_mode)
         self.nodes = skel.nodes
         self.idx = skel.name_to_idx
 
@@ -898,6 +962,22 @@ class CorePBIKSolver:
             rot[i] = (p_rot @ q_clamped).normalized()
 
     def solve_frame(
+        self,
+        inp: IKFrameInput,
+        prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None,
+        ik_mode: Optional[str] = None,
+    ) -> IKFrameResult:
+        """Solve a single frame using the selected working mode (default: ``self.ik_mode``)."""
+        mode = validate_ik_mode(ik_mode if ik_mode is not None else self.ik_mode)
+        if mode == IK_MODE_FULL_BODY:
+            return self._solve_frame_full_body(inp, prev_state=prev_state)
+        if mode == IK_MODE_JOINT_ANGLE:
+            return self._solve_frame_joint_angle(inp, prev_state=prev_state)
+        if mode == IK_MODE_AIM_IK:
+            return self._solve_frame_aim_ik(inp, prev_state=prev_state)
+        raise NotImplementedError(f"Unsupported ik_mode '{mode}'.")
+
+    def _solve_frame_full_body(
         self,
         inp: IKFrameInput,
         prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None,
@@ -1135,11 +1215,581 @@ class CorePBIKSolver:
             "spine2_rot_offset_deg": quat_angle_deg(rot[s2_i], inp.spine2_rot),
         }
 
-    def solve_sequence(self, frames: List[IKFrameInput]) -> List[IKFrameResult]:
+    def solve_sequence(
+        self,
+        frames: List[IKFrameInput],
+        ik_mode: Optional[str] = None,
+    ) -> List[IKFrameResult]:
+        """Solve a frame sequence using the selected working mode (default: ``self.ik_mode``)."""
+        mode = validate_ik_mode(ik_mode if ik_mode is not None else self.ik_mode)
+        if mode == IK_MODE_FULL_BODY:
+            return self._solve_sequence_full_body(frames)
+        if mode == IK_MODE_JOINT_ANGLE:
+            return self._solve_sequence_joint_angle(frames)
+        if mode == IK_MODE_AIM_IK:
+            return self._solve_sequence_aim_ik(frames)
+        raise NotImplementedError(f"Unsupported ik_mode '{mode}'.")
+
+    def _solve_limb_joint_angles(
+        self,
+        root_i: int,
+        mid_i: int,
+        end_i: int,
+        src_root_pos: Optional[Vector],
+        src_mid_pos: Optional[Vector],
+        src_end_pos: Vector,
+        q_end_tgt: Optional[Quaternion],
+        rot: List[Quaternion],
+        prev_rot: Optional[List[Quaternion]],
+    ) -> None:
+        """Align a 3-joint limb by anatomical upper direction, single-axis hinge angle, bend plane, and end rot."""
+        r_node = self.nodes[root_i]
+        m_node = self.nodes[mid_i]
+        e_node = self.nodes[end_i]
+
+        u_rest_1 = m_node.rest_offset_from_parent.normalized()
+        u_rest_2 = e_node.rest_offset_from_parent.normalized()
+        e_flex_rest = m_node.anat_basis.col[0].normalized()
+
+        # Rest bend angle in anatomical flexion plane perpendicular to e_flex_rest
+        u1_p = (u_rest_1 - e_flex_rest * u_rest_1.dot(e_flex_rest)).normalized()
+        u2_p = (u_rest_2 - e_flex_rest * u_rest_2.dot(e_flex_rest)).normalized()
+        rest_bend = math.atan2(
+            e_flex_rest.dot(u1_p.cross(u2_p)),
+            max(-1.0, min(1.0, u1_p.dot(u2_p))),
+        )
+
+        if src_root_pos is None or src_mid_pos is None:
+            # Fallback when caller did not supply intermediate joint landmarks
+            p_root = Vector((0.0, 0.0, 0.0))
+            pos_tmp = [n.rest_head.copy() for n in self.nodes]
+            self._propagate_fk_positions(pos_tmp, rot)
+            p_root = pos_tmp[root_i]
+            self._align_hinge_limb_triplet(
+                root_i,
+                mid_i,
+                end_i,
+                src_end_pos,
+                pos_tmp,
+                rot,
+                math.radians(180.0),
+                pole_hint=None,
+            )
+            if q_end_tgt is None:
+                rot[end_i] = rot[mid_i].copy()
+            else:
+                q_rel_e = (rot[mid_i].inverted() @ q_end_tgt).normalized()
+                rot[end_i] = (rot[mid_i] @ project_joint_limit(q_rel_e, e_node.anat_basis, e_node.limit)).normalized()
+            return
+
+        v1 = src_mid_pos - src_root_pos
+        v2 = src_end_pos - src_mid_pos
+        if v1.length < 1e-6 or v2.length < 1e-6:
+            return
+        u_up = v1.normalized()
+        u_lo = v2.normalized()
+
+        # 1. Single-axis anatomical hinge flexion angle
+        desired_total_bend = math.acos(max(-1.0, min(1.0, u_up.dot(u_lo))))
+        rel_hinge = desired_total_bend - rest_bend
+        rel_hinge = max(
+            math.radians(-m_node.limit.flex_neg_deg),
+            min(math.radians(m_node.limit.flex_pos_deg), rel_hinge),
+        )
+        q_hinge_local = Quaternion(e_flex_rest, rel_hinge)
+
+        # 2. Swing root bone so upper limb aligns u_up, then twist around u_up to match bend plane
+        q_swing = u_rest_1.rotation_difference(u_up)
+        rot_root_cand = q_swing.normalized()
+        v_lo_cur = (rot_root_cand @ (q_hinge_local @ u_rest_2)).normalized()
+
+        n_tgt = u_up.cross(u_lo)
+        n_cur = u_up.cross(v_lo_cur)
+        if n_tgt.length > 0.04 and n_cur.length > 0.04:
+            q_plane = n_cur.normalized().rotation_difference(n_tgt.normalized())
+            rot_root_cand = (q_plane @ rot_root_cand).normalized()
+        elif prev_rot is not None:
+            # Near full extension: preserve previous axial twist around u_up
+            e_lat_rest = r_node.anat_basis.col[1].normalized()
+            prev_lat = prev_rot[root_i] @ e_lat_rest
+            cur_lat = rot_root_cand @ e_lat_rest
+            prev_perp = prev_lat - u_up * prev_lat.dot(u_up)
+            cur_perp = cur_lat - u_up * cur_lat.dot(u_up)
+            if prev_perp.length > 0.15 and cur_perp.length > 0.15:
+                q_cont = cur_perp.normalized().rotation_difference(prev_perp.normalized())
+                rot_root_cand = (q_cont @ rot_root_cand).normalized()
+
+        # Clamp root relative to its parent (Clavicle or Pelvis)
+        pr_r = rot[r_node.parent_idx]
+        q_rel_r = (pr_r.inverted() @ rot_root_cand).normalized()
+        rot[root_i] = (pr_r @ project_joint_limit(q_rel_r, r_node.anat_basis, r_node.limit)).normalized()
+
+        # Apply single-axis hinge to mid bone
+        rot_mid = (rot[root_i] @ q_hinge_local).normalized()
+        q_rel_m = (rot[root_i].inverted() @ rot_mid).normalized()
+        rot[mid_i] = (rot[root_i] @ project_joint_limit(q_rel_m, m_node.anat_basis, m_node.limit)).normalized()
+
+        # Align distal bone (Wrist / Foot), coupling residual axial twist onto root if target rot provided
+        if q_end_tgt is None:
+            rot[end_i] = rot[mid_i].copy()
+            return
+
+        q_rel_e = (rot[mid_i].inverted() @ q_end_tgt).normalized()
+        q_clamped_e = project_joint_limit(q_rel_e, e_node.anat_basis, e_node.limit)
+        q_achieved = (rot[mid_i] @ q_clamped_e).normalized()
+        q_res = quat_shortest(q_end_tgt @ q_achieved.inverted())
+        if q_res.angle > 1e-4:
+            twist_ax = (rot[root_i] @ r_node.anat_basis.col[2]).normalized()
+            _, q_tw = swing_twist_decompose(q_res, twist_ax)
+            rot_root_tw = (q_tw @ rot[root_i]).normalized()
+            q_rel_r2 = (pr_r.inverted() @ rot_root_tw).normalized()
+            rot[root_i] = (pr_r @ project_joint_limit(q_rel_r2, r_node.anat_basis, r_node.limit)).normalized()
+            rot_mid = (rot[root_i] @ q_hinge_local).normalized()
+            q_rel_m2 = (rot[root_i].inverted() @ rot_mid).normalized()
+            rot[mid_i] = (rot[root_i] @ project_joint_limit(q_rel_m2, m_node.anat_basis, m_node.limit)).normalized()
+            q_rel_e = (rot[mid_i].inverted() @ q_end_tgt).normalized()
+            q_clamped_e = project_joint_limit(q_rel_e, e_node.anat_basis, e_node.limit)
+
+        rot[end_i] = (rot[mid_i] @ q_clamped_e).normalized()
+
+    def _solve_frame_joint_angle(
+        self,
+        inp: IKFrameInput,
+        prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None,
+    ) -> IKFrameResult:
+        """Pure joint-angle retargeting mode (no position IK; ankle-midpoint or Root anchoring)."""
+        ident = Quaternion((1.0, 0.0, 0.0, 0.0))
+        n = len(self.nodes)
+        pos = [nd.rest_head.copy() for nd in self.nodes]
+        rot = [ident.copy() for _ in range(n)]
+        prev_rot = prev_state[1] if prev_state is not None else None
+
+        # 1. Pelvis rotation (or Rest Pose I for upper-body-only overlays)
+        p_idx = self.idx["Pelvis"]
+        if inp.has_pelvis:
+            rot[p_idx] = quat_shortest(inp.pelvis_rot)
+
+        # 2. Spine (M_Spine_1 : M_Spine_2 = 0.45 : 0.55 split of total spine delta)
+        s1_idx = self.idx["M_Spine_1"]
+        s2_idx = self.idx["M_Spine_2"]
+        if inp.has_spine2:
+            s1_node = self.nodes[s1_idx]
+            s2_node = self.nodes[s2_idx]
+            q_sp_tot = (rot[p_idx].inverted() @ quat_shortest(inp.spine2_rot)).normalized()
+            q_s1 = project_joint_limit(quat_slerp_short(ident, q_sp_tot, 0.45), s1_node.anat_basis, s1_node.limit)
+            rot[s1_idx] = (rot[p_idx] @ q_s1).normalized()
+            q_s2_rem = (rot[s1_idx].inverted() @ quat_shortest(inp.spine2_rot)).normalized()
+            q_s2 = project_joint_limit(q_s2_rem, s2_node.anat_basis, s2_node.limit)
+            rot[s2_idx] = (rot[s1_idx] @ q_s2).normalized()
+        else:
+            rot[s1_idx] = rot[p_idx].copy()
+            rot[s2_idx] = rot[p_idx].copy()
+
+        # 3. Neck & Head (M_Neck : M_Head = 0.40 : 0.60 split; M_Neck twist_scale=0.20)
+        nk_idx = self.idx["M_Neck"]
+        hd_idx = self.idx["M_Head"]
+        if inp.has_head:
+            nk_node = self.nodes[nk_idx]
+            hd_node = self.nodes[hd_idx]
+            q_nh_tot = (rot[s2_idx].inverted() @ quat_shortest(inp.head_rot)).normalized()
+            q_nk = project_joint_limit(quat_slerp_short(ident, q_nh_tot, 0.40), nk_node.anat_basis, nk_node.limit)
+            rot[nk_idx] = (rot[s2_idx] @ q_nk).normalized()
+            q_hd_rem = (rot[nk_idx].inverted() @ quat_shortest(inp.head_rot)).normalized()
+            q_hd = project_joint_limit(q_hd_rem, hd_node.anat_basis, hd_node.limit)
+            rot[hd_idx] = (rot[nk_idx] @ q_hd).normalized()
+        else:
+            rot[nk_idx] = rot[s2_idx].copy()
+            rot[hd_idx] = rot[s2_idx].copy()
+
+        # 4. Clavicles & Arms (L / R)
+        for side, has_arm, has_wr_rot, cl_rot_in, sh_pos, elb_pos, wri_pos, wri_rot in (
+            (
+                "L",
+                inp.has_l_arm,
+                inp.has_l_wrist_rot,
+                inp.l_clavicle_rot,
+                inp.l_shoulder_pos,
+                inp.l_elbow_pos,
+                inp.l_wrist_pos,
+                inp.l_wrist_rot,
+            ),
+            (
+                "R",
+                inp.has_r_arm,
+                inp.has_r_wrist_rot,
+                inp.r_clavicle_rot,
+                inp.r_shoulder_pos,
+                inp.r_elbow_pos,
+                inp.r_wrist_pos,
+                inp.r_wrist_rot,
+            ),
+        ):
+            cl_i = self.idx[f"{side}_Clavicle"]
+            sh_i = self.idx[f"{side}_Shoulder"]
+            el_i = self.idx[f"{side}_Elbow"]
+            wr_i = self.idx[f"{side}_Wrist"]
+            if not has_arm:
+                rot[cl_i] = rot[s2_idx].copy()
+                rot[sh_i] = rot[s2_idx].copy()
+                rot[el_i] = rot[s2_idx].copy()
+                rot[wr_i] = rot[s2_idx].copy()
+                continue
+
+            if cl_rot_in is not None:
+                cl_node = self.nodes[cl_i]
+                q_cl_rel = (rot[s2_idx].inverted() @ quat_shortest(cl_rot_in)).normalized()
+                rot[cl_i] = (rot[s2_idx] @ project_joint_limit(q_cl_rel, cl_node.anat_basis, cl_node.limit)).normalized()
+            else:
+                rot[cl_i] = rot[s2_idx].copy()
+
+            self._solve_limb_joint_angles(
+                sh_i,
+                el_i,
+                wr_i,
+                sh_pos,
+                elb_pos,
+                wri_pos,
+                quat_shortest(wri_rot) if has_wr_rot else None,
+                rot,
+                prev_rot,
+            )
+
+        # 5. Legs (L / R) - keep Rest Pose when source animation has no legs
+        for side, th_pos, kn_pos, ft_pos, ft_rot in (
+            ("L", inp.l_thigh_pos, inp.l_knee_pos, inp.l_foot_pos, inp.l_foot_rot),
+            ("R", inp.r_thigh_pos, inp.r_knee_pos, inp.r_foot_pos, inp.r_foot_rot),
+        ):
+            th_i = self.idx[f"{side}_Thigh"]
+            kn_i = self.idx[f"{side}_Knee"]
+            ft_i = self.idx[f"{side}_Foot"]
+            if not inp.has_legs:
+                rot[th_i] = rot[p_idx].copy()
+                rot[kn_i] = rot[p_idx].copy()
+                rot[ft_i] = rot[p_idx].copy()
+                continue
+
+            self._solve_limb_joint_angles(
+                th_i, kn_i, ft_i, th_pos, kn_pos, ft_pos, quat_shortest(ft_rot), rot, prev_rot
+            )
+
+        # 6. FK & Root Translation: align FK ankle midpoint to source ankle midpoint if legs exist;
+        #    otherwise keep Pelvis pinned at Rest Pose (Root constant).
+        self._propagate_fk_positions(pos, rot)
+        if inp.has_legs:
+            lf_i = self.idx["L_Foot"]
+            rf_i = self.idx["R_Foot"]
+            fk_ankle_mid = 0.5 * (pos[lf_i] + pos[rf_i])
+            tgt_ankle_mid = 0.5 * (inp.l_foot_pos + inp.r_foot_pos)
+            shift = tgt_ankle_mid - fk_ankle_mid
+            for i in range(n):
+                pos[i] = pos[i] + shift
+
+        metrics = self._compute_frame_metrics(pos, rot, inp)
+        return IKFrameResult(positions=pos, rotations=rot, metrics=metrics)
+
+    def _extract_elbow_pole(self, pos: List[Vector], rot: List[Quaternion], side: str) -> Vector:
+        """Extract anatomical elbow pole direction from the current arm pose."""
+        sh_i = self.idx[f"{side}_Shoulder"]
+        el_i = self.idx[f"{side}_Elbow"]
+        wr_i = self.idx[f"{side}_Wrist"]
+        chord = pos[wr_i] - pos[sh_i]
+        if chord.length > 1e-4:
+            u_ch = chord.normalized()
+            el_vec = pos[el_i] - pos[sh_i]
+            perp = el_vec - u_ch * el_vec.dot(u_ch)
+            if perp.length > 0.02:
+                return perp.normalized()
+        return (rot[sh_i] @ self.nodes[el_i].anat_basis.col[1]).normalized()
+
+    def _attach_aim_metrics(
+        self,
+        metrics: Dict[str, float],
+        pos: List[Vector],
+        aim_targets: Dict[str, Optional[Vector]],
+    ) -> None:
+        if aim_targets["L_Wrist"] is not None:
+            metrics["l_aim_pos_err_mm"] = (pos[self.idx["L_Wrist"]] - aim_targets["L_Wrist"]).length * 1000.0
+        if aim_targets["R_Wrist"] is not None:
+            metrics["r_aim_pos_err_mm"] = (pos[self.idx["R_Wrist"]] - aim_targets["R_Wrist"]).length * 1000.0
+
+    def _refine_arms_aim_ik(
+        self,
+        pos: List[Vector],
+        rot: List[Quaternion],
+        inp: IKFrameInput,
+        arm_pole_hints: Optional[Dict[str, Optional[Vector]]] = None,
+    ) -> Dict[str, Optional[Vector]]:
+        """Refine Clavicle->Shoulder->Elbow->Wrist from a joint_angle pose to chest-relative aim targets.
+
+        Locks lower body, Pelvis, M_Spine_1/2, M_Neck/Head, and clavicle heads; reconstructs wrist
+        positions from ``0.5 * (L_Clavicle.head + R_Clavicle.head) + rot[M_Spine_2] @ offset``;
+        and solves upper-limb IK while preserving joint_angle elbow planes and wrist orientations.
+        """
+        s2_idx = self.idx["M_Spine_2"]
+        l_cl_idx = self.idx["L_Clavicle"]
+        r_cl_idx = self.idx["R_Clavicle"]
+        target_clav_mid = 0.5 * (pos[l_cl_idx] + pos[r_cl_idx])
+        max_ang_rad = math.radians(self.cfg.max_angle_deg)
+        aim_targets: Dict[str, Optional[Vector]] = {"L_Wrist": None, "R_Wrist": None}
+
+        for side, has_arm, has_wr_rot, off_chest, q_wr_tgt_raw in (
+            ("L", inp.has_l_arm, inp.has_l_wrist_rot, inp.l_wrist_chest_offset, inp.l_wrist_rot),
+            ("R", inp.has_r_arm, inp.has_r_wrist_rot, inp.r_wrist_chest_offset, inp.r_wrist_rot),
+        ):
+            if not has_arm or off_chest is None:
+                continue
+
+            wr_name = f"{side}_Wrist"
+            cl_i = self.idx[f"{side}_Clavicle"]
+            sh_i = self.idx[f"{side}_Shoulder"]
+            el_i = self.idx[f"{side}_Elbow"]
+            wr_i = self.idx[wr_name]
+            cl_node = self.nodes[cl_i]
+            sh_node = self.nodes[sh_i]
+            el_node = self.nodes[el_i]
+            wr_node = self.nodes[wr_i]
+
+            raw_tgt = target_clav_mid + (rot[s2_idx] @ (off_chest * self.cfg.aim_offset_scale))
+            aim_targets[wr_name] = raw_tgt
+
+            arm_chain_len = (
+                (el_node.rest_head - sh_node.rest_head).length
+                + (wr_node.rest_head - el_node.rest_head).length
+            )
+            rest_arm_dist = (wr_node.rest_head - sh_node.rest_head).length
+            q_wr_tgt = quat_shortest(q_wr_tgt_raw)
+
+            pole_hint = arm_pole_hints.get(side) if arm_pole_hints is not None else None
+            if pole_hint is None:
+                pole_hint = self._extract_elbow_pole(pos, rot, side)
+
+            eff_tgt = raw_tgt
+            n_iters = max(1, self.cfg.aim_ik_iterations)
+            for _it in range(n_iters):
+                pos[sh_i] = pos[cl_i] + (rot[cl_i] @ sh_node.rest_offset_from_parent)
+                eff_tgt = self._soft_ik_target(pos[sh_i], raw_tgt, arm_chain_len, rest_arm_dist)
+                self._align_hinge_limb_triplet(
+                    sh_i,
+                    el_i,
+                    wr_i,
+                    eff_tgt,
+                    pos,
+                    rot,
+                    max_ang_rad,
+                    pole_hint=pole_hint,
+                )
+                pos[el_i] = pos[sh_i] + (rot[sh_i] @ el_node.rest_offset_from_parent)
+                pos[wr_i] = pos[el_i] + (rot[el_i] @ wr_node.rest_offset_from_parent)
+
+                # Protract/retract clavicle only when residual reach error remains beyond elbow/shoulder reach
+                gap = raw_tgt - pos[wr_i]
+                if gap.length > 1e-4 and self.cfg.aim_clavicle_assist > 0.0:
+                    r_cl = sh_node.rest_offset_from_parent
+                    cur_cl_vec = rot[cl_i] @ r_cl
+                    tgt_cl_vec = (pos[sh_i] + gap * self.cfg.aim_clavicle_assist) - pos[cl_i]
+                    if cur_cl_vec.length > 1e-5 and tgt_cl_vec.length > 1e-5:
+                        q_aim_cl = clamp_quat_angle(
+                            cur_cl_vec.rotation_difference(tgt_cl_vec),
+                            max_ang_rad * 0.35,
+                        )
+                        rot_cl_cand = (q_aim_cl @ rot[cl_i]).normalized()
+                        q_rel_cl = (rot[s2_idx].inverted() @ rot_cl_cand).normalized()
+                        rot[cl_i] = (
+                            rot[s2_idx] @ project_joint_limit(q_rel_cl, cl_node.anat_basis, cl_node.limit)
+                        ).normalized()
+                        pos[sh_i] = pos[cl_i] + (rot[cl_i] @ r_cl)
+
+                if has_wr_rot:
+                    q_rel_wr = (rot[el_i].inverted() @ q_wr_tgt).normalized()
+                    q_wr_clamped = project_joint_limit(q_rel_wr, wr_node.anat_basis, wr_node.limit)
+                    q_achieved = (rot[el_i] @ q_wr_clamped).normalized()
+                    rot[wr_i] = q_achieved
+                    q_res = quat_shortest(q_wr_tgt @ q_achieved.inverted())
+                    if q_res.angle > 1e-4:
+                        twist_ax = (rot[sh_i] @ sh_node.anat_basis.col[2]).normalized()
+                        _, q_tw = swing_twist_decompose(q_res, twist_ax)
+                        q_tw = clamp_quat_angle(q_tw, max_ang_rad * 0.5)
+                        rot_sh_cand = (quat_slerp_short(Quaternion((1, 0, 0, 0)), q_tw, 0.45) @ rot[sh_i]).normalized()
+                        q_rel_sh = (rot[cl_i].inverted() @ rot_sh_cand).normalized()
+                        rot[sh_i] = (
+                            rot[cl_i] @ project_joint_limit(q_rel_sh, sh_node.anat_basis, sh_node.limit)
+                        ).normalized()
+                else:
+                    rot[wr_i] = rot[el_i].copy()
+
+            # Final clean hinge polish + wrist clamp so wrist position does not drift from axial twist
+            pos[sh_i] = pos[cl_i] + (rot[cl_i] @ sh_node.rest_offset_from_parent)
+            eff_tgt = self._soft_ik_target(pos[sh_i], raw_tgt, arm_chain_len, rest_arm_dist)
+            self._align_hinge_limb_triplet(
+                sh_i,
+                el_i,
+                wr_i,
+                eff_tgt,
+                pos,
+                rot,
+                max_ang_rad,
+                pole_hint=pole_hint,
+            )
+            pos[el_i] = pos[sh_i] + (rot[sh_i] @ el_node.rest_offset_from_parent)
+            pos[wr_i] = pos[el_i] + (rot[el_i] @ wr_node.rest_offset_from_parent)
+            if has_wr_rot:
+                q_rel_wr = (rot[el_i].inverted() @ q_wr_tgt).normalized()
+                q_wr_clamped = project_joint_limit(q_rel_wr, wr_node.anat_basis, wr_node.limit)
+                rot[wr_i] = (rot[el_i] @ q_wr_clamped).normalized()
+            else:
+                rot[wr_i] = rot[el_i].copy()
+
+        return aim_targets
+
+    def _solve_frame_aim_ik(
+        self,
+        inp: IKFrameInput,
+        prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None,
+    ) -> IKFrameResult:
+        """Aiming-animation hybrid mode: joint_angle transfer + chest-relative hand position IK."""
+        res_ja = self._solve_frame_joint_angle(inp, prev_state=prev_state)
+        pos = [p.copy() for p in res_ja.positions]
+        rot = [q.copy() for q in res_ja.rotations]
+        aim_targets = self._refine_arms_aim_ik(pos, rot, inp)
+        metrics = self._compute_frame_metrics(pos, rot, inp)
+        self._attach_aim_metrics(metrics, pos, aim_targets)
+        return IKFrameResult(positions=pos, rotations=rot, metrics=metrics)
+
+    def _solve_sequence_aim_ik(self, frames: List[IKFrameInput]) -> List[IKFrameResult]:
+        """Solve aiming sequence: joint_angle + chest-relative arm IK, plus smoothed polish pass."""
+        results: List[IKFrameResult] = []
+        arm_poles_per_frame: List[Dict[str, Optional[Vector]]] = []
+        prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None
+        for inp in frames:
+            res_ja = self._solve_frame_joint_angle(inp, prev_state=prev_state)
+            poles: Dict[str, Optional[Vector]] = {
+                side: self._extract_elbow_pole(res_ja.positions, res_ja.rotations, side)
+                for side in ("L", "R")
+            }
+            arm_poles_per_frame.append(poles)
+
+            pos = [p.copy() for p in res_ja.positions]
+            rot = [q.copy() for q in res_ja.rotations]
+            aim_targets = self._refine_arms_aim_ik(pos, rot, inp, arm_pole_hints=poles)
+            metrics = self._compute_frame_metrics(pos, rot, inp)
+            self._attach_aim_metrics(metrics, pos, aim_targets)
+            res = IKFrameResult(positions=pos, rotations=rot, metrics=metrics)
+            results.append(res)
+            prev_state = (res.positions, res.rotations)
+
+        if not self.cfg.enable_temporal_smoothing or len(results) <= 2:
+            return results
+
+        n = len(self.nodes)
+        smoothed_rots = [[r.copy() for r in res.rotations] for res in results]
+        for node_i in range(n):
+            if node_i in (
+                self.idx["Pelvis"],
+                self.idx["M_Spine_2"],
+                self.idx["L_Wrist"],
+                self.idx["R_Wrist"],
+                self.idx["L_Foot"],
+                self.idx["R_Foot"],
+            ):
+                continue
+            seq = [results[f].rotations[node_i] for f in range(len(results))]
+            sm = smooth_quaternion_sequence_zero_phase(
+                seq,
+                fps=self.cfg.fps,
+                min_cutoff=self.cfg.one_euro_min_cutoff_hz,
+                beta=self.cfg.one_euro_beta,
+                d_cutoff=self.cfg.one_euro_d_cutoff_hz,
+            )
+            for f in range(len(results)):
+                smoothed_rots[f][node_i] = sm[f]
+
+        lf_i = self.idx["L_Foot"]
+        rf_i = self.idx["R_Foot"]
+        polished: List[IKFrameResult] = []
+        for f, inp in enumerate(frames):
+            rot_f = smoothed_rots[f]
+            self._enforce_all_joint_limits(rot_f)
+            pos_f = [nd.rest_head.copy() for nd in self.nodes]
+            self._propagate_fk_positions(pos_f, rot_f)
+            if inp.has_legs:
+                fk_ankle_mid = 0.5 * (pos_f[lf_i] + pos_f[rf_i])
+                tgt_ankle_mid = 0.5 * (inp.l_foot_pos + inp.r_foot_pos)
+                shift = tgt_ankle_mid - fk_ankle_mid
+                for i in range(n):
+                    pos_f[i] = pos_f[i] + shift
+            aim_targets = self._refine_arms_aim_ik(
+                pos_f,
+                rot_f,
+                inp,
+                arm_pole_hints=arm_poles_per_frame[f],
+            )
+            metrics = self._compute_frame_metrics(pos_f, rot_f, inp)
+            self._attach_aim_metrics(metrics, pos_f, aim_targets)
+            polished.append(IKFrameResult(positions=pos_f, rotations=rot_f, metrics=metrics))
+        return polished
+
+    def _solve_sequence_joint_angle(self, frames: List[IKFrameInput]) -> List[IKFrameResult]:
+        """Solve a full sequence in pure joint-angle mode with optional zero-phase smoothing."""
         results: List[IKFrameResult] = []
         prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None
         for inp in frames:
-            res = self.solve_frame(inp, prev_state=prev_state)
+            res = self._solve_frame_joint_angle(inp, prev_state=prev_state)
+            results.append(res)
+            prev_state = (res.positions, res.rotations)
+
+        if not self.cfg.enable_temporal_smoothing or len(results) <= 2:
+            return results
+
+        n = len(self.nodes)
+        smoothed: List[IKFrameResult] = []
+        smoothed_rots = [[r.copy() for r in res.rotations] for res in results]
+        for node_i in range(n):
+            if node_i in (
+                self.idx["Pelvis"],
+                self.idx["L_Wrist"],
+                self.idx["R_Wrist"],
+                self.idx["L_Foot"],
+                self.idx["R_Foot"],
+            ):
+                continue
+            seq = [results[f].rotations[node_i] for f in range(len(results))]
+            sm = smooth_quaternion_sequence_zero_phase(
+                seq,
+                fps=self.cfg.fps,
+                min_cutoff=self.cfg.one_euro_min_cutoff_hz,
+                beta=self.cfg.one_euro_beta,
+                d_cutoff=self.cfg.one_euro_d_cutoff_hz,
+            )
+            for f in range(len(results)):
+                smoothed_rots[f][node_i] = sm[f]
+
+        lf_i = self.idx["L_Foot"]
+        rf_i = self.idx["R_Foot"]
+        for f, inp in enumerate(frames):
+            rot_f = smoothed_rots[f]
+            self._enforce_all_joint_limits(rot_f)
+            pos_f = [nd.rest_head.copy() for nd in self.nodes]
+            self._propagate_fk_positions(pos_f, rot_f)
+            if inp.has_legs:
+                fk_ankle_mid = 0.5 * (pos_f[lf_i] + pos_f[rf_i])
+                tgt_ankle_mid = 0.5 * (inp.l_foot_pos + inp.r_foot_pos)
+                shift = tgt_ankle_mid - fk_ankle_mid
+                for i in range(n):
+                    pos_f[i] = pos_f[i] + shift
+            smoothed.append(
+                IKFrameResult(
+                    positions=pos_f,
+                    rotations=rot_f,
+                    metrics=self._compute_frame_metrics(pos_f, rot_f, inp),
+                )
+            )
+        return smoothed
+
+    def _solve_sequence_full_body(self, frames: List[IKFrameInput]) -> List[IKFrameResult]:
+        results: List[IKFrameResult] = []
+        prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None
+        for inp in frames:
+            res = self._solve_frame_full_body(inp, prev_state=prev_state)
             results.append(res)
             prev_state = (res.positions, res.rotations)
 
@@ -1184,7 +1834,7 @@ class CorePBIKSolver:
                 self._enforce_all_joint_limits(rot_f)
                 self._clamp_pelvis_and_spine2(pos_f, rot_f, inp)
                 self._propagate_fk_positions(pos_f, rot_f)
-                polished.append(self.solve_frame(inp, prev_state=(pos_f, rot_f)))
+                polished.append(self._solve_frame_full_body(inp, prev_state=(pos_f, rot_f)))
         finally:
             self.cfg.iterations = orig_iters
             self.cfg.warm_start = orig_warm
