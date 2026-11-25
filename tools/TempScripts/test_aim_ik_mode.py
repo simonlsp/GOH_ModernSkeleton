@@ -86,13 +86,16 @@ sp_aim = solver_aim.solve_sequence(sp_inps)
 sp_mapped = FullBodyAnimMapper(skel, cfg=AnimMapperConfig(fps=30.0, physics_boundary_mode="loop")).map_sequence(sp_aim, extras_list=sp_exts)
 assert max(f["max_decomp_err_deg"] for f in sp_mapped) < 1e-4
 
-# 4. Scaled offset check (aim_offset_scale=0.8)
-solver_scaled = CorePBIKSolver(skel, cfg=IKConfig(ik_mode=IK_MODE_AIM_IK, aim_offset_scale=0.8, enable_temporal_smoothing=False))
-sq_scaled_res = solver_scaled.solve_sequence([up_inps[0]])
-scaled_grip_m = (sq_scaled_res[0].positions[lw_i] - sq_scaled_res[0].positions[rw_i]).length
+# 4. Verify strict no-animation-scaling policy (adapter.extra_scale == 1.0, no aim_offset_scale)
+from GOHAnimReader import GOHAnim, COORD_SPACE_BLENDER, GOHToIKAdapter  # noqa: E402
+sq_anm = GOHAnim(squat_path, coord_space=COORD_SPACE_BLENDER, scale_m_per_unit=0.05)
+sq_adapter = GOHToIKAdapter(sq_anm, target_skel=skel)
+assert sq_adapter.extra_scale == 1.0
+assert not hasattr(IKConfig(), "aim_offset_scale")
 
 report = {
     "supported_modes": list(SUPPORTED_IK_MODES),
+    "no_anim_scaling_extra_scale": sq_adapter.extra_scale,
     "squat_assault_fire_rifle": {
         "frames": len(sq_aim),
         "max_l_aim_err_mm": round(max(sq_l_err), 4),
@@ -119,7 +122,6 @@ report = {
         "max_r_aim_err_mm": round(max(r.metrics["r_aim_pos_err_mm"] for r in sp_aim), 4),
         "max_decomp_err_deg": round(max(f["max_decomp_err_deg"] for f in sp_mapped), 6),
     },
-    "aim_offset_scale_0_8_grip_ratio": round(scaled_grip_m / src_up_grip_m[0], 4),
 }
 out_json = os.path.join(ws, "tools", "TempScripts", "aim_ik_mode_report.json")
 with open(out_json, "w", encoding="utf-8") as f:

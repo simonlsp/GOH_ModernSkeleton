@@ -4,31 +4,31 @@
     "joint_angle",
     "aim_ik"
   ],
+  "no_anim_scaling_extra_scale": 1.0,
   "squat_assault_fire_rifle": {
     "frames": 11,
-    "max_l_aim_err_mm": 0.3097,
+    "max_l_aim_err_mm": 0.8354,
     "max_r_aim_err_mm": 0.0002,
     "src_f0_grip_mm": 299.48,
-    "joint_angle_max_grip_err_mm": 161.47,
-    "aim_ik_max_grip_err_mm": 0.14,
+    "joint_angle_max_grip_err_mm": 160.06,
+    "aim_ik_max_grip_err_mm": 0.37,
     "max_decomp_err_deg": 0.0
   },
   "stand_assault_fire_rifle_up": {
     "frames": 8,
-    "max_l_aim_err_mm": 0.9651,
-    "max_r_aim_err_mm": 0.0829,
+    "max_l_aim_err_mm": 1.6023,
+    "max_r_aim_err_mm": 0.0002,
     "src_f0_grip_mm": 386.23,
-    "joint_angle_max_grip_err_mm": 182.22,
-    "aim_ik_max_grip_err_mm": 0.57,
+    "joint_angle_max_grip_err_mm": 175.87,
+    "aim_ik_max_grip_err_mm": 0.86,
     "max_pelvis_drift_mm": 0.0,
     "max_lower_rot_deg": 0.0,
     "max_decomp_err_deg": 0.0
   },
   "sprint_gun_2hand_up": {
     "frames": 94,
-    "max_l_aim_err_mm": 0.4437,
-    "max_r_aim_err_mm": 0.0003,
+    "max_l_aim_err_mm": 0.3507,
+    "max_r_aim_err_mm": 0.0004,
     "max_decomp_err_deg": 0.0
-  },
-  "aim_offset_scale_0_8_grip_ratio": 0.7962
+  }
 }

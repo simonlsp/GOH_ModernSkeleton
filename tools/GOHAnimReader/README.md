@@ -67,10 +67,10 @@
    - 当 `.anm` 为**半身叠加动画**（缺失 `body` 但包含 `ik_leftright`）时，`GOHAnim` 会把 `ik_leftright` 当作 `z_up_rh` 根骨求 FK 而丢失 `body` 的 Rest 朝向；`GOHToIKAdapter` 自动通过 `_upper_body_world_fix = pelvis_rot_xyzw * _Q_Z_POS90_XYZW`（经 `_upper_grot` / `_upper_gpos`）将上半身位置与朝向还原至 Blender 竖直世界系。
 3. **瞄准上胸相对偏移提取（供 `"aim_ik"` 模式使用）**：
    - `_compute_chest_wrist_offset_seq` 在扣除 Rest 后的 `ik_updown` 局部旋转系内，记录手腕相对**左右锁骨头中点 `0.5 * (clavicle_left + clavicle_right)`** 的三维偏移（`l_wrist_chest_offset` / `r_wrist_chest_offset`）；若个别动画缺锁骨则回退到 `ik_updown` 内固定肩线偏移 `[0.0, 0.007, 0.306] m`；
-   - 锚定于锁骨中点而非 `ik_updown` 原点，可规避 GOH 上胸高度（`~0.306 m`）与目标骨架 `M_Spine_2` 高度（`~0.21–0.23 m`）的约 `8 cm` 落差；偏移量仅按全局物理比例 `unit_offset_scale` 换算，不随腿长/臂长缩小，以保持持枪握距。
-4. **尺度与地面锚定**：
-   - 默认按原动画解剖腿长（`|foot1 - foot2| + |foot2 - foot3|` 中位数）与目标骨架腿长（`|Thigh - Knee| + |Knee - Foot|`）之比自动自适应缩放（不受蹲姿/跑步抬腿影响；也可传入固定 `scale_m_per_unit`），并以左右髋中点 `foot1l/r` 叠加目标骨架 `Pelvis - HipMid` 旋转偏移得到 `Pelvis` 目标；
-   - `anchor_mode="pelvis_xy_ground_z"` 将第 0 帧骨盆 XY 居中至原点，并将全序列最低脚踝高度对齐至目标骨架 `Foot.z` 基准高度。
+   - 锚定于锁骨中点而非 `ik_updown` 原点，可规避 GOH 上胸高度（`~0.306 m`）与目标骨架 `M_Spine_2` 高度（`~0.21–0.23 m`）的约 `8 cm` 落差。
+4. **【硬性约束】严格零缩放与地面刚体锚定**：
+   - **禁止缩放输入动画**：IK 的职责是还原人物与场景的真实交互位置，而统一不同来源角色的尺度只在**骨骼对齐阶段**完成；因此 `GOHToIKAdapter` **严禁根据目标骨架腿长/臂长比例对动画坐标或偏移进行任何缩放**（`extra_scale` 恒为 `1.0`，仅保留固定的引擎物理单位换算 `1 unit = 0.05 m`）。
+   - **刚体平移锚定**：以左右髋中点 `foot1l/r` 叠加目标骨架 `Pelvis - HipMid` 旋转偏移得到 `Pelvis` 目标；`anchor_mode="pelvis_xy_ground_z"` 仅做刚体平移（第 0 帧骨盆 XY 居中至原点，并按全序列最低脚踝高度对齐至目标骨架 `Foot.z` 基准高度）。
 
 ---
 

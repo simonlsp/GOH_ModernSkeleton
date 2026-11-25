@@ -9,9 +9,10 @@
 - **定位**：实现 70 骨标准骨架的**离线 IK 求解**。输出 19 个逻辑节点的世界空间位置与 Rest Pose 相对世界旋转增量，供后续阶段 2（[goh_anim_mapper.py](../goh_anim_mapper.py)）拆解至 `PreRot`/`Rot`/`Helper` 并运行胸臀物理模拟。
 - **工作模式选择（`ik_mode` 参数）**：
   - 支持通过 `IKConfig(ik_mode=...)`、`CorePBIKSolver(skel, ik_mode=...)` 或单次调用 `solve_frame(..., ik_mode=...)` / `solve_sequence(..., ik_mode=...)` 切换工作模式（未识别模式将抛出 `NotImplementedError`）；
-  - **`"full_body"`（模式 1，默认，全骨骼 PBIK）**：完整 19 节点全身 PBIK + Soft-IK + AAOS 限位 + 双向 1€ 平滑 + 10 轮末端抛光。
+  - **`"full_body"`（模式 1，默认，全骨骼 PBIK）**：完整 19 节点全身 PBIK + Soft-IK + AAOS 限位 + 双向 1€ 平滑 + 10 轮末端抛光。对于包含四肢关键点的全身动画，内置 **Step 1–2 矢状面脊柱/骨盆四点预配准（`_prealign_pelvis_and_spine`）**：先基于 `joint_angle` 允许脊柱额外前屈/后伸（`+27.0° / -18.0°`）及骨盆配合俯仰（`+22.5° / -15.0°`，零侧倾、`M_Head` 保持原始世界朝向），配合等权 4 末端闭式最优平移 $t^*$ 将目标骨架贴近不缩放的四肢目标，随后以求解出的新 `Pelvis` / `Spine_2` 轨迹（经 1€ 平滑）作为新锚点，不再回拉至原 `Pelvis`，并在新锚点上保留 `3 cm / 5°` 精细微调。
   - **`"joint_angle"`（模式 2，纯关节夹角重定向）**：不做末端位置 IK 反解，直接按源动画关节夹角与骨段朝向重定向至 19 逻辑节点（脊柱 `0.45:0.55`、头颈 `0.40:0.60`、单轴铰链肘/膝屈曲夹角 + 弯折面极向量拆分、末端 `Wrist`/`Foot` 限位及轴向扭转耦合，半身叠加动画中缺失骨骼保持 Rest Pose），再由阶段 2 正常拆分 `PreRot`/`Rot`/`Helper`、手指/脚趾及胸臀物理；根位移方面，有脚踝时通过平移 `Pelvis` 使 `L/R_Foot` 中点精准对齐原动画双脚踝中点参考点，无脚踝时以 `Root` 为参考保持恒定。
-  - **`"aim_ik"`（模式 3，瞄准动画专用混合模式）**：结合模式 2 与手部局部 IK。先通过 `"joint_angle"` 完成全身角度转移并提取肘部极向量；随后锁定下肢、骨盆、脊椎与头颈，基于转移后的 `M_Spine_2` 旋转与 `0.5 * (L_Clavicle.head + R_Clavicle.head)` 重建原动画记录的物理手腕相对偏移 `l/r_wrist_chest_offset * aim_offset_scale`，仅对 `Clavicle -> Shoulder -> Elbow -> Wrist` 执行 Soft-IK + 两段式解析对齐与残余跨度锁骨前探（保留手腕角度转移结果并将前臂残余滚转耦合至肩部；序列模式下经 1€ 平滑后再次上肢抛光），从而在目标骨架肩宽/臂长不同时仍维持枪械握持间距与瞄准线不变。
+  - **`"aim_ik"`（模式 3，瞄准动画专用混合模式）**：结合模式 2 与手部局部 IK。先通过 `"joint_angle"` 完成全身角度转移并提取肘部极向量；随后锁定下肢、骨盆、脊椎与头颈，基于转移后的 `M_Spine_2` 旋转与 `0.5 * (L_Clavicle.head + R_Clavicle.head)` 重建原动画记录的物理手腕相对偏移 `l/r_wrist_chest_offset`（**严禁做任何缩放**），仅对 `Clavicle -> Shoulder -> Elbow -> Wrist` 执行 Soft-IK + 两段式解析对齐与残余跨度锁骨前探（保留手腕角度转移结果并将前臂残余滚转耦合至肩部；序列模式下经 1€ 平滑后再次上肢抛光），从而维持枪械握持间距与瞄准线不变。
+- **【硬性约束】严禁对输入动画进行任何缩放**：所有 `ik_mode` 与动画适配器均不得按目标骨骼比例对输入位置或手腕偏移做任何缩放（仅使用固定的引擎物理单位米制）；骨骼缩放仅发生在前序**骨骼对齐阶段**，确保 IK 准确还原人物与场景的交互位置。
 - **Blender 世界坐标约定**（基于 [GOH_Ref_Skeleton_V2.blend](../../../assets/GOH_Ref_Skeleton_V2.blend) 实测）：
   - 人物正面朝 **`-Y`**，左侧为 **`+X`**，右侧为 **`-X`**，头顶为 **`+Z`**（脚底贴近 `Z = 0`）。
 - **输入接口（`IKFrameInput`）**：
@@ -41,7 +42,7 @@
 | `L/R_Elbow` | `L/R_Elbow_Helper`, `L/R_Elbow` | `L/R_Shoulder` | `hinge` | 单轴铰链（仅绕解剖屈曲轴 `0° ~ 145°`） |
 | `L/R_Wrist` | `L/R_Wrist_Rot`, `L/R_Wrist` | `L/R_Elbow` | `swing_twist` | 合并前臂 Roll（`±85°`）与腕部 Swing 末端 |
 | `L/R_Thigh` | `L/R_Thigh_Helper`, `PreRot`, `Thigh` | `Pelvis` | `swing_twist` | 合并共原点 3 骨；大腿轴向扭转与髋球窝 |
-| `L/R_Knee` | `L/R_Knee_Helper`, `L/R_Knee` | `L/R_Thigh` | `hinge` | 单轴铰链（仅绕解剖屈曲轴 `0° ~ 140°`） |
+| `L/R_Knee` | `L/R_Knee_Helper`, `L/R_Knee` | `L/R_Thigh` | `hinge` | 单轴铰链（仅绕解剖屈曲轴 `0° ~ 160°`） |
 | `L/R_Foot` | `L/R_Foot` | `L/R_Knee` | `swing_twist` | 脚尖水平偏航（小腿轴 Twist）收紧至 `±15°`，迫使大幅转向由髋部分担 |
 
 - **核心 IK 不参与骨（37 根）**：`Root`（1 根，整体移动占位）、`L/R_Toe`（2 根）与 `L/R_Finger_1a..5c`（30 根，由阶段 2 局部映射）、`L/R_Butt_P` 与 `L/R_Breast_P`（4 根，由阶段 2 物理后处理求解）。
@@ -83,13 +84,13 @@
      针对 `Shoulder -> Elbow -> Wrist` 与 `Thigh -> Knee -> Foot`：
      1. 扣除沿铰链轴的静息偏置后，按余弦定理与固有静息弯角精确求解铰链（`Elbow`/`Knee`）屈曲角并钳位；
      2. 计算弯曲后末端方向与目标射线的**最短弧摆动**旋转根关节（`Shoulder`/`Thigh`），保证对任意 Rest Pose 外翻角均能精准命中目标射线；
-     3. 绕目标弦向量温和引导极向量（手臂朝向后外下方，腿部朝向 `Pelvis` 与 `Foot` 前向的 `65%` 混合方向以自然配合脚尖外展）。
+     3. 绕目标弦向量温和引导极向量（手臂朝向后外下方；腿部使用 `_compute_level_foot_pole_hint` 先将 `Foot_Up` 旋回 `Pelvis_Up` 剥离跖屈/背屈俯仰后再提取水平偏航，并采用 `_smoothstep` 连续渐变权重在接近奇异共线区平滑交由 Warm Start 保持连贯，消除硬阈值跳变）。
    - **Step 3 · 全身自底向上拉伸拉动（Bottom-Up Pull）**：
      末端位置直接拉向**未经 Soft-IK 截断的原始目标 `raw_pos_targets`**，从而使上方的 `L/R_Clavicle`、`M_Spine_1`、`M_Spine_2`、`Pelvis` 能真正感知超伸拉力并按刚度分配参与代偿（对 `Clavicle` 赋予不低于 `0.35` 的旋转分担以实现自然耸肩/前引）；位置间隙乘以 `over_relaxation = 1.3` 按逆质量分配回传。
    - **Step 4 · 冗余姿态保持与头颈分担**：
      `M_Spine_1`、`M_Neck`、`L/R_Clavicle` 按 `pose_retention_gain * stiffness` 轻微回拉至父骨齐平方向防漂移；`M_Head` 对齐目标后将 `40%` 残余旋转误差分担给 `M_Neck`。
    - **Step 5 · 轴向扭转耦合传递（Twist-Only Upstream Coupling）**：
-     当 `Wrist` / `Foot` 旋转目标超出自身限位（如脚尖外展 $40^\circ$ 超出踝偏航 $\pm 15^\circ$）时，提取残余旋转在肩/髋骨轴上的**纯 Twist 分量**向上传递给 `Shoulder` / `Thigh`，既实现全身扭转联动，又绝对不破坏已对齐的末端位置（保证 `Position > Rotation`）。
+     当 `Wrist` / `Foot` 旋转目标超出自身限位（如脚尖外展 $40^\circ$ 超出踝偏航 $\pm 15^\circ$）时，提取残余旋转在肩/髋骨轴上的**纯 Twist 分量**并乘以弯曲衰减系数 `bend_align = max(0.20, 0.5 * (1 + u_upper · u_lower))` 向上传递给 `Shoulder` / `Thigh`，既实现站姿扭转联动，又防止深蹲大弯折时脚踝旋转反向拖偏膝盖弯曲平面（严格保持 `Position > Rotation`）。
    - **Step 6 · 硬钳位、全限位投影与精确骨长 FK**：
      先后执行 `_clamp_pelvis_and_spine2`（`3 cm / 5°` 与 `5°`）、`_enforce_all_joint_limits`、二次硬钳位，以及 `_propagate_fk_positions` 强制消除任何骨骼拉伸。
 3. **迭代收尾抛光**：再执行一次纯净的两段式肢体对齐 + 末端旋转限位投影，确保最终位置误差收敛且全部关节严格位于解剖限位内。
@@ -121,9 +122,10 @@
 | `soft_ik_softness_m` | `0.008 m` | **Andy Nicholas Soft-IK** 指数缓冲（渐近线为 $D$） |
 | `elbow_preferred_flex_deg` / `knee` | `8.0°` / `4.0°` | **UE5 PBIK `PreferredAngles`** 防直臂/直膝奇异 |
 | `one_euro_min_cutoff_hz` / `beta` / `d_cutoff_hz` | `2.5 Hz` / `0.05` / `1.0 Hz` | **Casiez et al. (2012) One-Euro Filter**（`d_cutoff = 1.0 Hz` 为原论文默认值） |
-| `aim_offset_scale` / `aim_ik_iterations` / `aim_clavicle_assist` | `1.0` / `12` / `0.45` | **`"aim_ik"` 模式专用参数**：保持物理持枪间距（默认不缩放）、局部上肢精修迭代数与锁骨协同比例 |
+| `aim_ik_iterations` / `aim_clavicle_assist` | `12` / `0.45` | **`"aim_ik"` 模式专用参数**：局部上肢精修迭代数与锁骨协同比例（手部相对偏移严格零缩放） |
+| `prealign_spine_extra_flex/ext` & `pelvis_pitch` | `+27.0° / -18.0°` & `+22.5° / -15.0°`（`reg = 0.002`） | **`"full_body"` 预配准参数**：等权 4 末端闭式质心平移 + 矢状面脊柱/骨盆配合搜优，重定新锚点且不回拉 |
 | 分级 `stiffness` 表 | `Pelvis 0.98`, `Spine_2 0.92`, `Clavicle 0.85`, `Spine_1 0.80`, `Neck 0.75`, `Thigh 0.55`, `Head 0.50`, `Shoulder 0.45`, `Knee 0.30`, `Elbow 0.25`, `Foot 0.20`, `Wrist 0.15` | [IK_Params.md](../../../IK_Params.md) 结合 **UE5 PBIK 人形惯例**（`Clavicle` `0.7~0.9`、`Spine` 下柔上硬） |
-| 各关节 `JointLimitSpec` | 脊椎 `80°/30°/±30°/±40°`、颈头 `50°/60°/±45°/±75°`、锁骨 `30°/8°/±20°/0°`、肩 `135°/85°/130°/55°/-90°~+70°`、肘 `0°~145°`、腕/前臂 `±75°/20°/35°/±85°`、髋 `120°/25°/45°/25°/±45°`、膝 `0°~140°`、踝 `50°/20°/30°/20°/±15°` | **AAOS / AMA / OpenSim** 生物力学关节活动度标准（见 [IK_Params.md](../../../IK_Params.md)） |
+| 各关节 `JointLimitSpec` | 脊椎 `80°/30°/±30°/±40°`、颈头 `50°/60°/±45°/±75°`、锁骨 `30°/8°/±20°/0°`、肩 `135°/85°/130°/55°/-90°~+70°`、肘 `0°~145°`、腕/前臂 `±75°/20°/35°/±85°`、髋 `120°/25°/45°/25°/±45°`、膝 `0°~160°`、踝 `50°/20°/30°/20°/±15°` | **AAOS / AMA / OpenSim** 生物力学关节活动度标准（见 [IK_Params.md](../../../IK_Params.md)） |
 
 ---
 
@@ -151,3 +153,5 @@
   - 带蒙皮示例骨架（珊瑚宫心海）：左/右腕偏移误差 `0.3097 / 0.0002 mm`，握持间距误差 **`0.14 mm`**（已通过 Live Bridge 推送至视口预览）。
 - **`aim_ik`（`stand_assault-fire_rifle_up.anm`，8 帧半身瞄准）**：左/右腕误差 `1.6023 / 0.0002 mm`（V2）/ `0.9651 / 0.0829 mm`（蒙皮示例），握距误差降至 `0.86 mm` / `0.57 mm`，下肢及 `Pelvis` 严格保持 `0.0` 偏移。
 - **`aim_ik`（`anim_sprint_gun_2hand_up.anm`，94 帧半身持枪跑，`right_hand` 回退）**：左/右腕误差 `0.3506 / 0.0004 mm`（V2）/ `0.4437 / 0.0003 mm`（蒙皮示例），70 骨拆解误差 `0.0°`。
+- **`full_body`（`anim_run_empty_all.anm` 在蒙皮示例骨架，37 帧、严格零动画缩放）**：`max_wrist_pos_err_mm = 9.643 mm`、`max_foot_pos_err_mm = 0.264 mm`、`max_pelvis_pos_offset_mm = 0.008 mm`、`max_decomp_err_deg = 0.0°`。
+- **`full_body`（`cannon_small_charger2_reload.anm` 在蒙皮示例骨架，100 帧极端深蹲装填、严格零动画缩放）**：启用 `Pelvis/Spine` 4 点预配准与去俯仰 Smoothstep 极向量后，四末端误差从 `266.0 / 291.0 / 513.8 / 132.0 mm` 降至 `129.07 / 163.36 / 79.83 / 25.77 mm`，`45–55 / 60–70 / 90–100` 帧腿部跳变完全消除，全序列前三跳变仅上肢（`f39 R_Elbow 24.8°`、`f39 R_Wrist 23.02°`、`f38 R_Elbow 16.83°`），`max_decomp_err_deg = 0.0°`。

@@ -214,7 +214,6 @@ class GOHToIKAdapter:
         ref_hip_mid = np.array([0.0, -0.0205, 1.0923], dtype=np.float64)
         ref_l_foot_z = 0.1395
         ref_r_foot_z = 0.1395
-        ref_leg_len = 0.955767
         if target_skel is not None:
             l_arm_dir = np.array(
                 target_skel.nodes[target_skel.name_to_idx["L_Wrist"]].rest_head
@@ -229,46 +228,24 @@ class GOHToIKAdapter:
             ref_pelvis_head = np.array(target_skel.nodes[target_skel.name_to_idx["Pelvis"]].rest_head, dtype=np.float64)
             l_th = np.array(target_skel.nodes[target_skel.name_to_idx["L_Thigh"]].rest_head, dtype=np.float64)
             r_th = np.array(target_skel.nodes[target_skel.name_to_idx["R_Thigh"]].rest_head, dtype=np.float64)
-            l_kn = np.array(target_skel.nodes[target_skel.name_to_idx["L_Knee"]].rest_head, dtype=np.float64)
-            r_kn = np.array(target_skel.nodes[target_skel.name_to_idx["R_Knee"]].rest_head, dtype=np.float64)
             l_ft = np.array(target_skel.nodes[target_skel.name_to_idx["L_Foot"]].rest_head, dtype=np.float64)
             r_ft = np.array(target_skel.nodes[target_skel.name_to_idx["R_Foot"]].rest_head, dtype=np.float64)
             ref_hip_mid = 0.5 * (l_th + r_th)
             ref_l_foot_z = float(l_ft[2])
             ref_r_foot_z = float(r_ft[2])
-            ref_leg_len = 0.5 * (
-                float(np.linalg.norm(l_kn - l_th) + np.linalg.norm(l_ft - l_kn))
-                + float(np.linalg.norm(r_kn - r_th) + np.linalg.norm(r_ft - r_kn))
-            )
 
         self.rest_ref = GOHRestReference.for_arm_directions(l_arm_dir, r_arm_dir)
         self.ref_ankle_z = 0.5 * (ref_l_foot_z + ref_r_foot_z)
         self.pelvis_from_hip_offset = ref_pelvis_head - ref_hip_mid
 
-        # Compute post-scale multiplier from anatomical leg length (invariant to crouch/run pose).
-        # Chest-relative aiming hand offsets keep pure unit conversion (unit_offset_scale) so weapon
-        # grip separation does not shrink/grow with character leg length when scale_m_per_unit is None.
-        self.unit_offset_scale = (
+        # Strict no-animation-scaling policy: IK restores character-to-scene interaction positions,
+        # so input animations are NEVER scaled by target bone/leg proportions (model scaling belongs
+        # solely to skeleton alignment). `extra_scale` stays 1.0 unless overriding unit conversion.
+        self.extra_scale = (
             float(scale_m_per_unit) / max(anm.scale_m_per_unit, 1e-9)
             if scale_m_per_unit is not None
             else 1.0
         )
-        if scale_m_per_unit is not None:
-            self.extra_scale = self.unit_offset_scale
-        elif self.has_legs:
-            l_th_p = anm.get_global_pos(self.bones["l_thigh"])
-            l_kn_p = anm.get_global_pos(self.bones["l_knee"])
-            l_ft_p = anm.get_global_pos(self.bones["l_foot"])
-            r_th_p = anm.get_global_pos(self.bones["r_thigh"])
-            r_kn_p = anm.get_global_pos(self.bones["r_knee"])
-            r_ft_p = anm.get_global_pos(self.bones["r_foot"])
-            anm_leg_len = 0.5 * (
-                float(np.median(np.linalg.norm(l_kn_p - l_th_p, axis=-1) + np.linalg.norm(l_ft_p - l_kn_p, axis=-1)))
-                + float(np.median(np.linalg.norm(r_kn_p - r_th_p, axis=-1) + np.linalg.norm(r_ft_p - r_kn_p, axis=-1)))
-            )
-            self.extra_scale = ref_leg_len / max(anm_leg_len, 0.2)
-        else:
-            self.extra_scale = 1.0
 
         self.anchor_mode = anchor_mode
         self.sole_offset_m = float(sole_offset_m)
@@ -378,7 +355,7 @@ class GOHToIKAdapter:
         if wrist_b is None or not self.has_spine2:
             return None
 
-        scale = self.unit_offset_scale
+        scale = self.extra_scale
         p_wrist = self._upper_gpos(wrist_b) * scale
         l_clav = self.bones["l_clavicle"]
         r_clav = self.bones["r_clavicle"]

@@ -155,10 +155,17 @@ class IKConfig:
     knee_preferred_flex_deg: float = 4.0
     preferred_angle_gain: float = 0.15
 
-    # --- Aim-IK Refinement Settings ("aim_ik" mode) ---
-    aim_offset_scale: float = 1.0  # Physical scale for chest-relative hand offset (1.0 keeps weapon size)
+    # --- Aim-IK Refinement Settings ("aim_ik" mode; zero input-animation scaling) ---
     aim_ik_iterations: int = 12  # Upper-limb IK iterations starting from joint_angle transfer
     aim_clavicle_assist: float = 0.45  # Clavicle pull ratio to close residual over-reach gap
+
+    # --- Step 1-2 Spine/Pelvis Pre-Alignment for "full_body" mode (equal-weight 4-point fit) ---
+    enable_pelvis_spine_prealign: bool = True
+    prealign_spine_extra_flex_deg: float = 27.0  # Extra sagittal spine flexion allowed during prealign
+    prealign_spine_extra_ext_deg: float = 18.0  # Extra sagittal spine extension allowed during prealign
+    prealign_pelvis_extra_pitch_fwd_deg: float = 22.5  # Cooperative forward pelvis pitch allowed
+    prealign_pelvis_extra_pitch_back_deg: float = 15.0  # Cooperative backward pelvis pitch allowed
+    prealign_reg_weight: float = 0.002  # Small quadratic regularization on extra spine/pelvis bend
 
     # --- Warm Start & Offline One-Euro Temporal Smoothing (Casiez 2012) ---
     warm_start: bool = True
@@ -229,6 +236,38 @@ def clamp_quat_angle(q: Quaternion, max_rad: float) -> Quaternion:
     if ang <= max_rad or ang < 1e-8:
         return qn
     return Quaternion(qn.axis, max_rad)
+
+
+def _smoothstep(edge0: float, edge1: float, x: float) -> float:
+    """C1 smoothstep ramp from 0.0 (x <= edge0) to 1.0 (x >= edge1)."""
+    if edge1 <= edge0:
+        return 1.0 if x >= edge1 else 0.0
+    t = max(0.0, min(1.0, (x - edge0) / (edge1 - edge0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _compute_level_foot_pole_hint(pelvis_rot: Quaternion, foot_rot: Quaternion) -> Vector:
+    """Estimate knee pole direction from foot Yaw around pelvis_up, stripping plantarflexion/roll."""
+    up_local = Vector((0.0, 0.0, 1.0))
+    fwd_local = Vector((0.0, -1.0, 0.0))
+    pelvis_up = (pelvis_rot @ up_local).normalized()
+    pelvis_fwd = (pelvis_rot @ fwd_local).normalized()
+
+    foot_up = (foot_rot @ up_local).normalized()
+    foot_fwd = (foot_rot @ fwd_local).normalized()
+    if foot_up.dot(pelvis_up) > -0.999:
+        q_unpitch = foot_up.rotation_difference(pelvis_up)
+        foot_fwd_level = (q_unpitch @ foot_fwd).normalized()
+    else:
+        foot_fwd_level = pelvis_fwd
+
+    foot_fwd_horiz = foot_fwd_level - pelvis_up * foot_fwd_level.dot(pelvis_up)
+    if foot_fwd_horiz.length < 1e-4:
+        return pelvis_fwd
+    foot_fwd_horiz.normalize()
+
+    q_yaw = clamp_quat_angle(pelvis_fwd.rotation_difference(foot_fwd_horiz), math.radians(60.0))
+    return (quat_slerp_short(Quaternion((1.0, 0.0, 0.0, 0.0)), q_yaw, 0.65) @ pelvis_fwd).normalized()
 
 
 def swing_twist_decompose(q: Quaternion, axis: Vector) -> Tuple[Quaternion, Quaternion]:
@@ -589,7 +628,7 @@ class LogicalSkeleton:
             ez = (heads[child_ft] - head).normalized()
             return _orthonormal_basis_from_xz(world_left, ez), JointLimitSpec(
                 kind="hinge",
-                flex_pos_deg=140.0,
+                flex_pos_deg=160.0,
                 flex_neg_deg=0.0,
             )
 
@@ -715,6 +754,47 @@ def smooth_quaternion_sequence_zero_phase(
     dt = 1.0 / max(fps, 1.0)
     fwd = _one_euro_pass_quats(quats, dt, min_cutoff, beta, d_cutoff)
     bwd = _one_euro_pass_quats(list(reversed(fwd)), dt, min_cutoff, beta, d_cutoff)
+    return list(reversed(bwd))
+
+
+def _one_euro_pass_vectors(
+    vecs: List[Vector],
+    dt: float,
+    min_cutoff: float,
+    beta: float,
+    d_cutoff: float,
+) -> List[Vector]:
+    if len(vecs) <= 1:
+        return [v.copy() for v in vecs]
+    out = [vecs[0].copy()]
+    prev_v = out[0].copy()
+    prev_speed = 0.0
+    a_d = _smoothing_alpha(d_cutoff, dt)
+    for i in range(1, len(vecs)):
+        v_cur = vecs[i]
+        raw_speed = (v_cur - prev_v).length / max(dt, 1e-6)
+        speed = a_d * raw_speed + (1.0 - a_d) * prev_speed
+        cutoff = min_cutoff + beta * abs(speed)
+        a = _smoothing_alpha(cutoff, dt)
+        v_filt = prev_v.lerp(v_cur, a)
+        out.append(v_filt)
+        prev_v = v_filt
+        prev_speed = speed
+    return out
+
+
+def smooth_vector_sequence_zero_phase(
+    vecs: List[Vector],
+    fps: float,
+    min_cutoff: float,
+    beta: float,
+    d_cutoff: float,
+) -> List[Vector]:
+    if len(vecs) <= 2:
+        return [v.copy() for v in vecs]
+    dt = 1.0 / max(fps, 1.0)
+    fwd = _one_euro_pass_vectors(vecs, dt, min_cutoff, beta, d_cutoff)
+    bwd = _one_euro_pass_vectors(list(reversed(fwd)), dt, min_cutoff, beta, d_cutoff)
     return list(reversed(bwd))
 
 
@@ -921,14 +1001,17 @@ class CorePBIKSolver:
         pole_tgt_perp = anat_pole - u_tgt * anat_pole.dot(u_tgt)
         cur_pole_world = (rot_root_cand @ e_lat_rest).normalized()
         pole_cur_perp = cur_pole_world - u_tgt * cur_pole_world.dot(u_tgt)
-        if pole_tgt_perp.length > 0.25 and pole_cur_perp.length > 0.15:
-            pole_tgt_perp.normalize()
-            pole_cur_perp.normalize()
+        tgt_len = pole_tgt_perp.length
+        cur_len = pole_cur_perp.length
+        pole_weight = 0.25 * _smoothstep(0.10, 0.35, tgt_len) * _smoothstep(0.08, 0.25, cur_len)
+        if pole_weight > 1e-4:
+            pole_tgt_perp /= tgt_len
+            pole_cur_perp /= cur_len
             q_pole_twist = pole_cur_perp.rotation_difference(pole_tgt_perp)
             # Keep twist pull gentle so we don't fight Warm Start or hit twist walls abruptly
             q_pole_twist = clamp_quat_angle(q_pole_twist, max_ang_rad * 0.35)
             rot_root_cand = (
-                quat_slerp_short(Quaternion((1.0, 0.0, 0.0, 0.0)), q_pole_twist, 0.25)
+                quat_slerp_short(Quaternion((1.0, 0.0, 0.0, 0.0)), q_pole_twist, pole_weight)
                 @ rot_root_cand
             ).normalized()
 
@@ -961,6 +1044,188 @@ class CorePBIKSolver:
             q_clamped = project_joint_limit(q_rel, node.anat_basis, node.limit)
             rot[i] = (p_rot @ q_clamped).normalized()
 
+    def _prealign_pelvis_and_spine(
+        self,
+        inp: IKFrameInput,
+    ) -> Tuple[IKFrameInput, Dict[str, float]]:
+        """Step 1-2 pre-alignment for full_body IK using equal-weight 4-point rigid translation + sagittal bend.
+
+        1. Runs joint_angle FK under candidate extra sagittal spine flexion/extension and cooperative
+           pelvis pitch (zero arbitrary roll; head world target preserved).
+        2. Computes the exact closed-form equal-weight translation t* bringing the 4 target-skeleton
+           effectors (L/R_Wrist, L/R_Foot) closest to the unscaled source 4-point positions.
+        3. Returns an updated IKFrameInput whose Pelvis/Spine_2 serve as the new anchor for Step 3 IK.
+        """
+        if not (
+            self.cfg.enable_pelvis_spine_prealign
+            and inp.has_pelvis
+            and inp.has_legs
+            and inp.has_l_arm
+            and inp.has_r_arm
+            and inp.l_thigh_pos is not None
+            and inp.r_thigh_pos is not None
+            and inp.l_shoulder_pos is not None
+            and inp.r_shoulder_pos is not None
+        ):
+            return inp, {}
+
+        pv_i = self.idx["Pelvis"]
+        s2_i = self.idx["M_Spine_2"]
+        lw_i, rw_i = self.idx["L_Wrist"], self.idx["R_Wrist"]
+        lf_i, rf_i = self.idx["L_Foot"], self.idx["R_Foot"]
+        e_flex_sp = self.nodes[s2_i].anat_basis.col[0].normalized()
+        pv_flex_ax = (inp.pelvis_rot @ e_flex_sp).normalized()
+        sp_flex_ax = (inp.spine2_rot @ e_flex_sp).normalized()
+        p_src = (inp.l_wrist_pos, inp.r_wrist_pos, inp.l_foot_pos, inp.r_foot_pos)
+        reg_w = self.cfg.prealign_reg_weight
+
+        def _eval(sp_deg: float, pv_deg: float):
+            sp_rad = math.radians(sp_deg)
+            pv_rad = math.radians(pv_deg)
+            q_pv_extra = Quaternion(pv_flex_ax, pv_rad)
+            q_sp_extra = Quaternion(sp_flex_ax, sp_rad)
+            new_pv_rot = quat_shortest(q_pv_extra @ inp.pelvis_rot)
+            new_sp2_rot = quat_shortest(q_sp_extra @ inp.spine2_rot)
+
+            inp_mod = IKFrameInput(
+                pelvis_pos=inp.pelvis_pos,
+                pelvis_rot=new_pv_rot,
+                spine2_rot=new_sp2_rot,
+                head_rot=inp.head_rot,
+                l_wrist_pos=inp.l_wrist_pos,
+                l_wrist_rot=inp.l_wrist_rot,
+                r_wrist_pos=inp.r_wrist_pos,
+                r_wrist_rot=inp.r_wrist_rot,
+                l_foot_pos=inp.l_foot_pos,
+                l_foot_rot=inp.l_foot_rot,
+                r_foot_pos=inp.r_foot_pos,
+                r_foot_rot=inp.r_foot_rot,
+                has_pelvis=inp.has_pelvis,
+                has_legs=inp.has_legs,
+                has_spine2=inp.has_spine2,
+                has_head=inp.has_head,
+                has_l_arm=inp.has_l_arm,
+                has_r_arm=inp.has_r_arm,
+                has_l_wrist_rot=inp.has_l_wrist_rot,
+                has_r_wrist_rot=inp.has_r_wrist_rot,
+                l_clavicle_rot=quat_shortest(q_sp_extra @ inp.l_clavicle_rot) if inp.l_clavicle_rot is not None else None,
+                r_clavicle_rot=quat_shortest(q_sp_extra @ inp.r_clavicle_rot) if inp.r_clavicle_rot is not None else None,
+                l_shoulder_pos=inp.pelvis_pos + (q_sp_extra @ (inp.l_shoulder_pos - inp.pelvis_pos)),
+                l_elbow_pos=(
+                    inp.pelvis_pos + (q_sp_extra @ (inp.l_elbow_pos - inp.pelvis_pos))
+                    if inp.l_elbow_pos is not None
+                    else None
+                ),
+                r_shoulder_pos=inp.pelvis_pos + (q_sp_extra @ (inp.r_shoulder_pos - inp.pelvis_pos)),
+                r_elbow_pos=(
+                    inp.pelvis_pos + (q_sp_extra @ (inp.r_elbow_pos - inp.pelvis_pos))
+                    if inp.r_elbow_pos is not None
+                    else None
+                ),
+                l_thigh_pos=inp.pelvis_pos + (q_pv_extra @ (inp.l_thigh_pos - inp.pelvis_pos)),
+                l_knee_pos=(
+                    inp.pelvis_pos + (q_pv_extra @ (inp.l_knee_pos - inp.pelvis_pos))
+                    if inp.l_knee_pos is not None
+                    else None
+                ),
+                r_thigh_pos=inp.pelvis_pos + (q_pv_extra @ (inp.r_thigh_pos - inp.pelvis_pos)),
+                r_knee_pos=(
+                    inp.pelvis_pos + (q_pv_extra @ (inp.r_knee_pos - inp.pelvis_pos))
+                    if inp.r_knee_pos is not None
+                    else None
+                ),
+            )
+            res_ja = self._solve_frame_joint_angle(inp_mod)
+            p_fk = (
+                res_ja.positions[lw_i],
+                res_ja.positions[rw_i],
+                res_ja.positions[lf_i],
+                res_ja.positions[rf_i],
+            )
+            t_opt = Vector((0.0, 0.0, 0.0))
+            for pf, ps in zip(p_fk, p_src):
+                t_opt += (ps - pf) * 0.25
+            loss = sum((pf + t_opt - ps).length ** 2 for pf, ps in zip(p_fk, p_src))
+            loss += reg_w * (sp_rad * sp_rad + pv_rad * pv_rad)
+            return loss, t_opt, inp_mod, res_ja
+
+        sp_min = -abs(self.cfg.prealign_spine_extra_ext_deg)
+        sp_max = abs(self.cfg.prealign_spine_extra_flex_deg)
+        pv_min = -abs(self.cfg.prealign_pelvis_extra_pitch_back_deg)
+        pv_max = abs(self.cfg.prealign_pelvis_extra_pitch_fwd_deg)
+
+        # Coarse 5x5 grid followed by continuous coordinate refinement
+        sp_grid = [sp_min + (sp_max - sp_min) * k / 4.0 for k in range(5)]
+        pv_grid = [pv_min + (pv_max - pv_min) * k / 4.0 for k in range(5)]
+        best_sp, best_pv = 0.0, 0.0
+        best_eval = _eval(0.0, 0.0)
+        for sp_c in sp_grid:
+            for pv_c in pv_grid:
+                cand = _eval(sp_c, pv_c)
+                if cand[0] < best_eval[0]:
+                    best_eval = cand
+                    best_sp, best_pv = sp_c, pv_c
+
+        for step in (6.0, 3.0, 1.0, 0.35):
+            for ds in (-step, 0.0, step):
+                sc = max(sp_min, min(sp_max, best_sp + ds))
+                cand = _eval(sc, best_pv)
+                if cand[0] < best_eval[0]:
+                    best_eval = cand
+                    best_sp = sc
+            for dp in (-step, 0.0, step):
+                pc = max(pv_min, min(pv_max, best_pv + dp))
+                cand = _eval(best_sp, pc)
+                if cand[0] < best_eval[0]:
+                    best_eval = cand
+                    best_pv = pc
+
+        _loss, t_opt, inp_mod, rj = best_eval
+        new_pv_pos = rj.positions[pv_i] + t_opt
+        new_pv_rot = inp_mod.pelvis_rot
+        new_sp2_rot = rj.rotations[s2_i]
+
+        inp_aligned = IKFrameInput(
+            pelvis_pos=new_pv_pos,
+            pelvis_rot=new_pv_rot,
+            spine2_rot=new_sp2_rot,
+            head_rot=inp.head_rot,
+            l_wrist_pos=inp.l_wrist_pos,
+            l_wrist_rot=inp.l_wrist_rot,
+            r_wrist_pos=inp.r_wrist_pos,
+            r_wrist_rot=inp.r_wrist_rot,
+            l_foot_pos=inp.l_foot_pos,
+            l_foot_rot=inp.l_foot_rot,
+            r_foot_pos=inp.r_foot_pos,
+            r_foot_rot=inp.r_foot_rot,
+            has_pelvis=inp.has_pelvis,
+            has_legs=inp.has_legs,
+            has_spine2=inp.has_spine2,
+            has_head=inp.has_head,
+            has_l_arm=inp.has_l_arm,
+            has_r_arm=inp.has_r_arm,
+            has_l_wrist_rot=inp.has_l_wrist_rot,
+            has_r_wrist_rot=inp.has_r_wrist_rot,
+            l_clavicle_rot=inp_mod.l_clavicle_rot,
+            r_clavicle_rot=inp_mod.r_clavicle_rot,
+            l_shoulder_pos=inp_mod.l_shoulder_pos,
+            l_elbow_pos=inp_mod.l_elbow_pos,
+            r_shoulder_pos=inp_mod.r_shoulder_pos,
+            r_elbow_pos=inp_mod.r_elbow_pos,
+            l_thigh_pos=inp_mod.l_thigh_pos,
+            l_knee_pos=inp_mod.l_knee_pos,
+            r_thigh_pos=inp_mod.r_thigh_pos,
+            r_knee_pos=inp_mod.r_knee_pos,
+            l_wrist_chest_offset=inp.l_wrist_chest_offset,
+            r_wrist_chest_offset=inp.r_wrist_chest_offset,
+        )
+        diags = {
+            "pelvis_prealign_shift_mm": (new_pv_pos - inp.pelvis_pos).length * 1000.0,
+            "pelvis_prealign_pitch_deg": best_pv,
+            "spine_prealign_flex_deg": best_sp,
+        }
+        return inp_aligned, diags
+
     def solve_frame(
         self,
         inp: IKFrameInput,
@@ -970,7 +1235,10 @@ class CorePBIKSolver:
         """Solve a single frame using the selected working mode (default: ``self.ik_mode``)."""
         mode = validate_ik_mode(ik_mode if ik_mode is not None else self.ik_mode)
         if mode == IK_MODE_FULL_BODY:
-            return self._solve_frame_full_body(inp, prev_state=prev_state)
+            inp_use, diags = self._prealign_pelvis_and_spine(inp)
+            res = self._solve_frame_full_body(inp_use, prev_state=prev_state)
+            res.metrics.update(diags)
+            return res
         if mode == IK_MODE_JOINT_ANGLE:
             return self._solve_frame_joint_angle(inp, prev_state=prev_state)
         if mode == IK_MODE_AIM_IK:
@@ -1028,11 +1296,10 @@ class CorePBIKSolver:
             for name, root_i, _mid_i, end_i, _clen in self.skel.limb_triplets
         }
 
-        # Precompute foot-driven knee pole hints (blend Pelvis & Foot forward so turnout aligns knee!)
-        fwd_vec = Vector((0.0, -1.0, 0.0))
+        # Precompute pitch-stripped horizontal-yaw knee pole hints from Pelvis & Foot
         foot_pole_hints = {
-            "L_Foot": (quat_slerp_short(inp.pelvis_rot, inp.l_foot_rot, 0.65) @ fwd_vec).normalized(),
-            "R_Foot": (quat_slerp_short(inp.pelvis_rot, inp.r_foot_rot, 0.65) @ fwd_vec).normalized(),
+            "L_Foot": _compute_level_foot_pole_hint(inp.pelvis_rot, inp.l_foot_rot),
+            "R_Foot": _compute_level_foot_pole_hint(inp.pelvis_rot, inp.r_foot_rot),
         }
 
         for _it in range(self.cfg.iterations):
@@ -1140,14 +1407,17 @@ class CorePBIKSolver:
                 q_rel_clamped = project_joint_limit(q_rel_tgt, e_node.anat_basis, e_node.limit)
                 q_achieved = (rot[mi] @ q_rel_clamped).normalized()
                 rot[ei] = q_achieved
-                # Residual rotation after end-effector limit -> project onto root twist axis (or upper->mid)!
+                # Residual rotation after end-effector limit -> project onto root twist axis (attenuated in deep bend
+                # so plantarflexion/dorsiflexion twist does not orbit the shin/forearm away from the pole plane).
                 q_res = quat_shortest(q_tgt @ q_achieved.inverted())
                 if q_res.angle > 1e-4:
-                    # Extract twist around root's anatomical Z (or shin axis for leg)
+                    u_upper = (pos[mi] - pos[ri]).normalized()
+                    u_lower = (pos[ei] - pos[mi]).normalized()
+                    bend_align = max(0.20, 0.5 * (1.0 + u_upper.dot(u_lower))) if (u_upper.length > 0.5 and u_lower.length > 0.5) else 1.0
                     twist_ax_world = (rot[ri] @ self.nodes[ri].anat_basis.col[2]).normalized()
                     _, q_tw = swing_twist_decompose(q_res, twist_ax_world)
                     q_tw = clamp_quat_angle(q_tw, max_ang_rad * 0.5)
-                    rot[ri] = (quat_slerp_short(Quaternion((1, 0, 0, 0)), q_tw, 0.45) @ rot[ri]).normalized()
+                    rot[ri] = (quat_slerp_short(Quaternion((1, 0, 0, 0)), q_tw, 0.45 * bend_align) @ rot[ri]).normalized()
 
             # 6. Enforce Hard Clamps, Anatomical Limits, and Re-Align Limbs + FK Positions
             self._clamp_pelvis_and_spine2(pos, rot, inp)
@@ -1549,7 +1819,7 @@ class CorePBIKSolver:
             el_node = self.nodes[el_i]
             wr_node = self.nodes[wr_i]
 
-            raw_tgt = target_clav_mid + (rot[s2_idx] @ (off_chest * self.cfg.aim_offset_scale))
+            raw_tgt = target_clav_mid + (rot[s2_idx] @ off_chest)
             aim_targets[wr_name] = raw_tgt
 
             arm_chain_len = (
@@ -1786,10 +2056,54 @@ class CorePBIKSolver:
         return smoothed
 
     def _solve_sequence_full_body(self, frames: List[IKFrameInput]) -> List[IKFrameResult]:
+        # Step 1-2: Pre-align Pelvis & Spine anchor per frame (when 4-limb landmarks are available),
+        # then smoothly filter the pre-aligned anchor trajectory before running Step 3 full_body IK.
+        aligned_frames: List[IKFrameInput] = []
+        pre_diags: List[Dict[str, float]] = []
+        any_prealigned = False
+        for inp in frames:
+            inp_al, dg = self._prealign_pelvis_and_spine(inp)
+            aligned_frames.append(inp_al)
+            pre_diags.append(dg)
+            if dg:
+                any_prealigned = True
+
+        if any_prealigned and self.cfg.enable_temporal_smoothing and len(aligned_frames) > 2:
+            pv_pos_sm = smooth_vector_sequence_zero_phase(
+                [f.pelvis_pos for f in aligned_frames],
+                fps=self.cfg.fps,
+                min_cutoff=self.cfg.one_euro_min_cutoff_hz,
+                beta=self.cfg.one_euro_beta,
+                d_cutoff=self.cfg.one_euro_d_cutoff_hz,
+            )
+            pv_rot_sm = smooth_quaternion_sequence_zero_phase(
+                [f.pelvis_rot for f in aligned_frames],
+                fps=self.cfg.fps,
+                min_cutoff=self.cfg.one_euro_min_cutoff_hz,
+                beta=self.cfg.one_euro_beta,
+                d_cutoff=self.cfg.one_euro_d_cutoff_hz,
+            )
+            sp2_rot_sm = smooth_quaternion_sequence_zero_phase(
+                [f.spine2_rot for f in aligned_frames],
+                fps=self.cfg.fps,
+                min_cutoff=self.cfg.one_euro_min_cutoff_hz,
+                beta=self.cfg.one_euro_beta,
+                d_cutoff=self.cfg.one_euro_d_cutoff_hz,
+            )
+            for idx, (orig, al) in enumerate(zip(frames, aligned_frames)):
+                if pre_diags[idx]:
+                    al.pelvis_pos = pv_pos_sm[idx]
+                    al.pelvis_rot = pv_rot_sm[idx]
+                    al.spine2_rot = sp2_rot_sm[idx]
+                    pre_diags[idx]["pelvis_prealign_shift_mm"] = (
+                        al.pelvis_pos - orig.pelvis_pos
+                    ).length * 1000.0
+
         results: List[IKFrameResult] = []
         prev_state: Optional[Tuple[List[Vector], List[Quaternion]]] = None
-        for inp in frames:
+        for inp, dg in zip(aligned_frames, pre_diags):
             res = self._solve_frame_full_body(inp, prev_state=prev_state)
+            res.metrics.update(dg)
             results.append(res)
             prev_state = (res.positions, res.rotations)
 
@@ -1828,13 +2142,15 @@ class CorePBIKSolver:
         self.cfg.warm_start = True
         polished: List[IKFrameResult] = []
         try:
-            for f, inp in enumerate(frames):
+            for f, (inp, dg) in enumerate(zip(aligned_frames, pre_diags)):
                 pos_f = [p.copy() for p in results[f].positions]
                 rot_f = smoothed_world_rots[f]
                 self._enforce_all_joint_limits(rot_f)
                 self._clamp_pelvis_and_spine2(pos_f, rot_f, inp)
                 self._propagate_fk_positions(pos_f, rot_f)
-                polished.append(self._solve_frame_full_body(inp, prev_state=(pos_f, rot_f)))
+                res_p = self._solve_frame_full_body(inp, prev_state=(pos_f, rot_f))
+                res_p.metrics.update(dg)
+                polished.append(res_p)
         finally:
             self.cfg.iterations = orig_iters
             self.cfg.warm_start = orig_warm
