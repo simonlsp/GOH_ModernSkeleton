@@ -1,0 +1,312 @@
+{
+  "saved_blend": "d:\\Develop\\GOH_ModernSkeleton\\assets\\GOH_Ref_Skeleton_V2_Small.blend",
+  "file_size_bytes": 1093057,
+  "measured_ratios": {
+    "thigh_len_m": 0.348454,
+    "hip_spacing": 0.363229,
+    "shin_len": 0.998953,
+    "torso_height": 0.905652,
+    "shoulder_width": 0.51141,
+    "upper_arm_len": 0.533994,
+    "forearm_len": 0.526658,
+    "palm_len": 0.172825,
+    "palm_width": 0.119309,
+    "finger_3a": 0.076097,
+    "finger_3b": 0.057379
+  },
+  "target_ratios": {
+    "hip_spacing": 0.363229,
+    "shin_len": 0.998953,
+    "torso_height": 0.905652,
+    "shoulder_width": 0.51141,
+    "upper_arm_len": 0.533994,
+    "forearm_len": 0.526658,
+    "palm_len": 0.172825,
+    "palm_width": 0.119302,
+    "finger_3a": 0.076097,
+    "finger_3b": 0.057379
+  },
+  "max_ratio_err": 7e-06,
+  "key_heights_m": {
+    "pelvis_z": 0.873264,
+    "thigh_z": 0.799569,
+    "foot_z": 0.104568,
+    "toe_z": 0.028624,
+    "shoulder_z": 1.112945,
+    "head_z": 1.228508,
+    "head_tail_z": 1.348508
+  },
+  "audit": {
+    "bones_count": 70,
+    "hierarchy_exact_match": true,
+    "issues": [],
+    "center_skew": [],
+    "symmetry_warnings": [],
+    "coincidence_warnings": [],
+    "min_bone_length": {
+      "bone": "L_Finger_5b",
+      "length_m": 0.01201
+    }
+  },
+  "ik_rest_metrics": {
+    "l_wrist_pos_err_mm": 1.186285,
+    "r_wrist_pos_err_mm": 1.224674,
+    "l_foot_pos_err_mm": 1.380794,
+    "r_foot_pos_err_mm": 1.393157,
+    "l_wrist_rot_err_deg": 0.0,
+    "r_wrist_rot_err_deg": 0.0,
+    "l_foot_rot_err_deg": 0.0,
+    "r_foot_rot_err_deg": 0.0,
+    "head_rot_err_deg": 0.0,
+    "pelvis_pos_offset_mm": 0.012107,
+    "pelvis_rot_offset_deg": 0.0,
+    "spine2_rot_offset_deg": 0.0
+  },
+  "finger_curl_axes": {
+    "L": {
+      "1a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 35.0
+      },
+      "1b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 55.0
+      },
+      "1c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 65.0
+      },
+      "2a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "2b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "2c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "3a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "3b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "3c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "4a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "4b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "4c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "5a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "5b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "5c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      }
+    },
+    "R": {
+      "1a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 35.0
+      },
+      "1b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 55.0
+      },
+      "1c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 65.0
+      },
+      "2a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "2b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "2c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "3a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "3b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "3c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "4a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "4b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "4c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      },
+      "5a": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 85.0
+      },
+      "5b": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 100.0
+      },
+      "5c": {
+        "axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "max_deg": 70.0
+      }
+    }
+  },
+  "anim_mapper_max_decomp_err_deg": 0.0
+}

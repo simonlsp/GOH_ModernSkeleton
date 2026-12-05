@@ -1,0 +1,188 @@
+{
+  "v2_adult": {
+    "elapsed_s": 4.397,
+    "nfev": 14,
+    "cost": 150.5437,
+    "success": true,
+    "n_frames": 100,
+    "spike_counts": {
+      "pelvis_pos": 0,
+      "l_wr": 0,
+      "r_wr": 0,
+      "l_ft": 0,
+      "r_ft": 0,
+      "l_el": 0,
+      "r_el": 1,
+      "l_kn": 0,
+      "r_kn": 0,
+      "pelvis_rot": 0,
+      "spine2_rot": 0,
+      "head_rot": 0,
+      "l_wr_rot": 0,
+      "r_wr_rot": 0,
+      "l_ft_rot": 0,
+      "r_ft_rot": 0
+    },
+    "max_l_wrist_err_mm": 41.28,
+    "mean_l_wrist_err_mm": 11.415,
+    "max_r_wrist_err_mm": 85.085,
+    "mean_r_wrist_err_mm": 29.136,
+    "max_l_foot_err_mm": 70.103,
+    "mean_l_foot_err_mm": 32.846,
+    "max_r_foot_err_mm": 21.224,
+    "mean_r_foot_err_mm": 11.284,
+    "max_pelvis_shift_mm": 160.656,
+    "max_jump_deg": 16.09,
+    "top_jumps": [
+      {
+        "frame": 37,
+        "node": "R_Wrist",
+        "jump_deg": 16.09
+      },
+      {
+        "frame": 37,
+        "node": "R_Elbow",
+        "jump_deg": 16.08
+      },
+      {
+        "frame": 36,
+        "node": "R_Elbow",
+        "jump_deg": 15.69
+      },
+      {
+        "frame": 36,
+        "node": "R_Wrist",
+        "jump_deg": 15.68
+      },
+      {
+        "frame": 38,
+        "node": "R_Elbow",
+        "jump_deg": 14.88
+      }
+    ]
+  },
+  "v2_small": {
+    "elapsed_s": 5.051,
+    "nfev": 19,
+    "cost": 249.3573,
+    "success": true,
+    "n_frames": 100,
+    "spike_counts": {
+      "pelvis_pos": 0,
+      "l_wr": 0,
+      "r_wr": 0,
+      "l_ft": 0,
+      "r_ft": 0,
+      "l_el": 0,
+      "r_el": 1,
+      "l_kn": 0,
+      "r_kn": 0,
+      "pelvis_rot": 0,
+      "spine2_rot": 0,
+      "head_rot": 0,
+      "l_wr_rot": 0,
+      "r_wr_rot": 0,
+      "l_ft_rot": 0,
+      "r_ft_rot": 0
+    },
+    "max_l_wrist_err_mm": 58.895,
+    "mean_l_wrist_err_mm": 30.436,
+    "max_r_wrist_err_mm": 131.409,
+    "mean_r_wrist_err_mm": 87.463,
+    "max_l_foot_err_mm": 34.232,
+    "mean_l_foot_err_mm": 21.312,
+    "max_r_foot_err_mm": 25.736,
+    "mean_r_foot_err_mm": 15.115,
+    "max_pelvis_shift_mm": 322.55,
+    "max_jump_deg": 18.98,
+    "top_jumps": [
+      {
+        "frame": 37,
+        "node": "R_Wrist",
+        "jump_deg": 18.98
+      },
+      {
+        "frame": 37,
+        "node": "R_Elbow",
+        "jump_deg": 18.96
+      },
+      {
+        "frame": 36,
+        "node": "R_Elbow",
+        "jump_deg": 18.15
+      },
+      {
+        "frame": 36,
+        "node": "R_Wrist",
+        "jump_deg": 17.61
+      },
+      {
+        "frame": 38,
+        "node": "R_Wrist",
+        "jump_deg": 17.23
+      }
+    ]
+  },
+  "v2_small_skin": {
+    "elapsed_s": 4.631,
+    "nfev": 19,
+    "cost": 248.747,
+    "success": true,
+    "n_frames": 100,
+    "spike_counts": {
+      "pelvis_pos": 0,
+      "l_wr": 0,
+      "r_wr": 0,
+      "l_ft": 0,
+      "r_ft": 0,
+      "l_el": 0,
+      "r_el": 1,
+      "l_kn": 0,
+      "r_kn": 0,
+      "pelvis_rot": 0,
+      "spine2_rot": 0,
+      "head_rot": 0,
+      "l_wr_rot": 0,
+      "r_wr_rot": 0,
+      "l_ft_rot": 0,
+      "r_ft_rot": 0
+    },
+    "max_l_wrist_err_mm": 58.783,
+    "mean_l_wrist_err_mm": 29.042,
+    "max_r_wrist_err_mm": 138.094,
+    "mean_r_wrist_err_mm": 85.548,
+    "max_l_foot_err_mm": 36.739,
+    "mean_l_foot_err_mm": 22.199,
+    "max_r_foot_err_mm": 26.434,
+    "mean_r_foot_err_mm": 15.128,
+    "max_pelvis_shift_mm": 315.698,
+    "max_jump_deg": 18.79,
+    "top_jumps": [
+      {
+        "frame": 37,
+        "node": "R_Elbow",
+        "jump_deg": 18.79
+      },
+      {
+        "frame": 37,
+        "node": "R_Wrist",
+        "jump_deg": 18.76
+      },
+      {
+        "frame": 36,
+        "node": "R_Elbow",
+        "jump_deg": 18.07
+      },
+      {
+        "frame": 36,
+        "node": "R_Wrist",
+        "jump_deg": 17.89
+      },
+      {
+        "frame": 38,
+        "node": "R_Elbow",
+        "jump_deg": 17.02
+      }
+    ]
+  }
+}

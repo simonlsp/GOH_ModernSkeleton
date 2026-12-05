@@ -24,6 +24,7 @@
 - **版本分布**（实测 1586 个游戏原版 `.anm`）：
   - `0x00060000`（851 个）与 `0x00060001`（729 个）均使用 `FRM2` 稀疏帧块；
   - `0x00040000`（5 个）与 `0x00050000`（1 个）不使用 `FRM2`，本库在遇到非 `FRM2` 时显式抛出 `NotImplementedError`。
+  - 写回自检（`anim_run_empty_all.anm`）：`GOHAnim.write()` 写回后再读取，位置最大偏差 `< 1e-4 m`、四元数最小点积 `> 0.99999`。
 - **帧块数据**：每个 `FRM2` 块按 `BoneID` 存储相对父骨的 **Local Position (`3f`)** 与 **Local Quaternion 虚部 `(qx, qy, qz)` (`3f`)**，实部 $w = \sqrt{\max(0, 1 - q_x^2 - q_y^2 - q_z^2)} \ge 0$。
 - **半身叠加动画**：部分动画（如 `anim_sprint_gun_2hand_up.anm`）仅包含上半身/枪械骨骼而不包含 `body` / `foot*`；可通过 `anm.has_full_body()` 区分。
 

@@ -9,7 +9,9 @@
 | 目录 | 用途与约束 |
 | :--- | :--- |
 | [tools/blender_bridge/](../blender_bridge/) | **仅保留 [blender_live_bridge.py](../blender_bridge/blender_live_bridge.py) 插件本体**，禁止存放任何测试脚本或中间文件。 |
-| `tools/PyScripts/` | 存放经过整理、参数化、可复用的正式工具脚本、公共工具模块与对应文档。 |
+| `tools/PyScripts/` | 存放经过整理、参数化、可复用的正式 Blender 工具脚本、公共工具模块与对应文档。 |
+| [tools/GOHAnimReader/](../GOHAnimReader/README.md) | 独立纯 NumPy 库：GOH `.anm` (`EANM`) 读取、插值、FK、写回与 IK 输入适配层。 |
+| [tools/GOHTrajOpt/](../GOHTrajOpt/README.md) | 独立纯 NumPy + SciPy 库：面向场景交互与低质量源动画的全局稀疏时空轨迹优化求解器（含离线解算与 Blender 烘焙预览脚本）。 |
 | [tools/TempScripts/](../TempScripts/) | **所有后续创建的临时 Python 脚本、桥接请求载荷（如 `req.json`）及中间输出文件（JSON / TXT 报告等）必须统一放在此目录**，用完可随时安全清理。 |
 
 ---

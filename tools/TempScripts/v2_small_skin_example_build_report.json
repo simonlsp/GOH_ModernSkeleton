@@ -1,0 +1,121 @@
+{
+  "saved_blend": "d:\\Develop\\GOH_ModernSkeleton\\assets\\GOH_Ref_Skeleton_V2_Small_Skin_Example.blend",
+  "file_size_bytes": 8571019,
+  "objects": [
+    [
+      "GOH_Ref_Skeleton",
+      "ARMATURE"
+    ],
+    [
+      "珊瑚宫心海_mesh",
+      "MESH"
+    ]
+  ],
+  "align_stage2": {
+    "sole_z_before": -0.0019,
+    "overall_height_scale": 0.8995,
+    "shoulder_width_ratio_before_scale": 0.8484,
+    "sole_z_after": 0.0
+  },
+  "align_stage3": {
+    "weighted_anchor_error_m": 0.009478,
+    "neck_head_error_m": 0.0126,
+    "hip_mid_error_m": 0.0,
+    "shoulder_head_error_m": {
+      "L": 0.0,
+      "R": 0.0
+    }
+  },
+  "align_stage4": {
+    "leg_errors": {
+      "L": {
+        "knee_err_m": 0.0029,
+        "ankle_err_m": 0.0002
+      },
+      "R": {
+        "knee_err_m": 0.0029,
+        "ankle_err_m": 0.0002
+      }
+    },
+    "arm_errors": {
+      "L": {
+        "s_hand": 0.9529,
+        "r_palm": 1.0336,
+        "hum_roll_deg": 22.58,
+        "forearm_roll_deg": -40.27,
+        "residual_palm_roll_deg": 5.36,
+        "elbow_err_m": 0.0001,
+        "wrist_err_m": 0.0001,
+        "finger_2a_err_m": 0.0,
+        "finger_5a_err_m": 0.0,
+        "finger_3c_head_err_m": 0.0
+      },
+      "R": {
+        "s_hand": 0.9529,
+        "r_palm": 1.0336,
+        "hum_roll_deg": -22.59,
+        "forearm_roll_deg": 40.28,
+        "residual_palm_roll_deg": -5.37,
+        "elbow_err_m": 0.0001,
+        "wrist_err_m": 0.0001,
+        "finger_2a_err_m": 0.0,
+        "finger_5a_err_m": 0.0,
+        "finger_3c_head_err_m": 0.0
+      }
+    },
+    "final_sole_z": -0.0005
+  },
+  "bake": {
+    "armature": "珊瑚宫心海_arm",
+    "baked_bones": 71,
+    "baked_meshes": [
+      {
+        "mesh": "珊瑚宫心海_mesh",
+        "vertices": 22187,
+        "shape_keys": 63,
+        "re_evaluated_keys": 62
+      }
+    ]
+  },
+  "convert_meshes": [
+    {
+      "mesh": "珊瑚宫心海_mesh",
+      "vertices": 22187,
+      "weighted_target_bones": 57,
+      "preserved_non_bone_vgs": [
+        "mmd_edge_scale",
+        "mmd_vertex_order"
+      ],
+      "max_bone_weight_sum_delta": 2.9802322387695312e-08
+    }
+  ],
+  "audit": {
+    "bones_count": 70,
+    "hierarchy_exact_match": true,
+    "issues": [],
+    "center_skew": [],
+    "symmetry_warnings": [],
+    "coincidence_warnings": [],
+    "min_bone_length": {
+      "bone": "R_Finger_5b",
+      "length_m": 0.01201
+    }
+  },
+  "ik_solver_rest_metrics": {
+    "l_wrist_pos_err_mm": 1.449629,
+    "r_wrist_pos_err_mm": 1.490016,
+    "l_foot_pos_err_mm": 1.366097,
+    "r_foot_pos_err_mm": 1.375222,
+    "l_wrist_rot_err_deg": 0.0,
+    "r_wrist_rot_err_deg": 0.0,
+    "l_foot_rot_err_deg": 0.0,
+    "r_foot_rot_err_deg": 0.0,
+    "head_rot_err_deg": 0.0,
+    "pelvis_pos_offset_mm": 0.012107,
+    "pelvis_rot_offset_deg": 0.0,
+    "spine2_rot_offset_deg": 0.0
+  },
+  "anim_mapper_frames": 1,
+  "anim_mapper_bones": 70,
+  "anim_mapper_max_decomp_err_deg": 0.0
+}

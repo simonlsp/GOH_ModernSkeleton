@@ -97,3 +97,30 @@
 3. **阶段 2 拆解与物理后处理验证**：`PreRot`（Swing+Twist）与 `Rot`（Twist+Swing）拆解零误差；8 根 `*_Helper` 空间对齐 50% SLERP 偏差 `<= 0.0154°`；`L/R_Breast_P` 与 `L/R_Butt_P` 在全序列支持 `"zero"`（`0.35 s` 余弦归零）与 `"loop"`（4 遍预热周期稳态）边界模式且严格保持 `Roll = 0°`。
 4. **三种工作模式与严格零动画缩放边界**：`CorePBIKSolver` 已扩展支持 `"full_body"`、`"joint_angle"` 与 `"aim_ik"`（基于上胸 `M_Spine_2` 旋转系与锁骨中点物理偏移精修持枪手位）；同时确认 **IK 全流程严禁对输入动画做任何比例缩放**（模型尺度仅在骨骼对齐阶段统一）。
 5. **深蹲防跳变与 `Pelvis`/脊柱预配准锚定**：将 `L/R_Knee` 最大屈曲扩至 `160°`，引入去俯仰水平偏航腿极向量（`_compute_level_foot_pole_hint`）、Smoothstep 连续权重渐变及大弯曲衰减 Twist 耦合；并在 `"full_body"` 中内置等权 4 末端闭式质心平移 + 矢状面脊柱/骨盆额外屈伸预配准（脊柱 `+27°/-18°`、骨盆 `+22.5°/-15°`，零侧倾、`M_Head` 保世界朝向），求解出的新 `Pelvis` 直接作为不回拉新锚点（继续保留 `3 cm / 5°` 精细微调）。
+
+---
+
+## 六、少女参考骨架（`GOH_Ref_Skeleton_V2_Small`）均值比例调整已确认结论
+
+基于 [Models_20261117_BoneDist_Teen.csv](Models_20261117_BoneDist_Teen.csv) 的少女组 **`均值`**（确认以**均值**而非中位数为标准；以各自大腿长度为 `1.0` 归一化），对 4 个少女模型核算均值距离后，确认 **`agf_weipulei_少前2少女`**（[GirlsFrontline VepleyDefault.pmx](20261117整理/agf_weipulei_少前2少女/GirlsFrontline%20VepleyDefault.pmx)）整体最接近均值（`L2 = 0.050793`、`L1 = 0.135637`），以其为位置与原始尺度基准（保持大腿长 `0.348454 m` 与各段指向不变、零缩放），构建 [assets/GOH_Ref_Skeleton_V2_Small.blend](assets/GOH_Ref_Skeleton_V2_Small.blend)：
+
+1. **逐段调整结论**（与成女 `V2` 同构流程，10 项比例最大偏差 `7e-06`）：
+   - **大腿与髋距**：固定 `L/R_Thigh` 长 `0.348454 m`，下肢及 `L/R_Butt_P` 内收使 `hip_spacing = 0.126569 m`（`0.363229x`）；
+   - **小腿**：沿原向调整 `L/R_Knee` 至 `0.348089 m`（`0.998953x`，`Foot.z = 0.104568 m`、`Toe.z = 0.028624 m`）；
+   - **躯干、肩宽与锁骨**：`M_Spine_1` / `M_Spine_2` 沿原方向等比伸长使 `|Shoulder中点 - Thigh中点| = 0.315578 m`（`0.905652x`），`L/R_Shoulder.x` 收窄至 `±0.089101 m`（肩宽 `0.511410x`），`L/R_Clavicle` 同步缩放且保持指向不变；`L/R_Breast_P` 与 `L/R_Butt_P` 按 `V2` 相对比例置入躯干/骨盆内；
+   - **上肢、手掌与手指**：`L/R_Shoulder` `0.186072 m`（`0.533994x`）、`L/R_Elbow` `0.183516 m`（`0.526658x`）、手掌长宽 `0.060222 m / 0.041571 m`（`0.172825x / 0.119302x`）、指骨 `*a` 与 `*b/*c` 分别对齐 `0.076097x` 与 `0.057379x`（`L_Finger_5b = 0.01201 m`）。
+2. **带蒙皮示例资产**：以 [Asset_MMD_XH/珊瑚宫心海.pmx](Asset_MMD_XH/珊瑚宫心海.pmx) 经 `align_mmd_to_goh`（整体高度缩放 `0.8995x`）→ `bake_aligned_rig_to_rest_pose` → `convert_mmd_to_goh` 生成 [assets/GOH_Ref_Skeleton_V2_Small_Skin_Example.blend](assets/GOH_Ref_Skeleton_V2_Small_Skin_Example.blend)（保留 `63` 个面部形态键，`57` 根目标骨权重总和偏差 `2.98e-08`），并通过 70 骨全量审计与 `TC0–TC6` + `FullBodyAnimMapper` 回归。
+
+---
+
+## 七、场景交互动画时空轨迹优化方案（[tools/GOHTrajOpt/](tools/GOHTrajOpt/README.md)）已确认设计
+
+针对 GOH 低质量源动画向 `V2`（成女）与 `V2_Small`（少女）迁移时“需尽量贴合场景交互位置（如载具/火炮装填）、同时修复不合理关节角度并消除单帧 IK 跳变”的需求，确立了以下纯 `NumPy + SciPy` 离线优化方案（运行于 Conda `MMP_env`，`Python 3.10.15` + `SciPy 1.14.1`）：
+
+1. **只去孤立毛刺，不过度平滑**：Stage 0 使用基于二阶差分与测地线中点的滑动窗口 Hampel/MAD 过滤孤立异常峰，保留正常发力与快速挥臂锐度。
+2. **不依赖静态接触检测**：放弃依赖零速度假设的接触点检测（因载具手脚交互点常同步运动，且 1,500+ 动画无法逐一手工标注）。
+3. **基于整体肢体平面的三维帧推理**：Stage 1 从源三关节三角面提取连续**弯折平面法向 $\mathbf{n}_{\text{limb}}$ + 正交极向量 $\mathbf{u}_{\text{pole}}$**（解决仅约束法向时第 `0` 帧单膝跪地出现“倒 V 字膝盖穿地”多解的问题）。
+4. **全连续光滑优化目标（减少硬分段与硬约束）**：
+   - 使用 `jac_sparsity` 稀疏 TRF 求解器联合求解全序列 `32` 维核心体节自由度，AAOS 限位直接作边界，远端腕/踝/头颈随后解耦求解以严格保证 `Position > Rotation`；
+   - 地面防穿地统一采用 $C^\infty$ 光滑 `softplus` 势能同时覆盖双脚踝（`ref_ankle_z`）与双膝（`knee_min_z_m = 0.045 m`）；
+   - 解剖舒适区采用光滑连续四次方加权势能（结合 $\tanh$ 过渡非对称限位），不使用硬分段或硬阈值开关。

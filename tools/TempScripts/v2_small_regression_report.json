@@ -1,0 +1,207 @@
+{
+  "ik_tc0_tc6": {
+    "TC0_RestSanity": {
+      "frames": 1,
+      "frame_range": [
+        1,
+        1
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 1.45,
+        "r_wrist_pos_err_mm": 1.49,
+        "l_foot_pos_err_mm": 1.366,
+        "r_foot_pos_err_mm": 1.375,
+        "l_wrist_rot_err_deg": 0.0,
+        "r_wrist_rot_err_deg": 0.0,
+        "l_foot_rot_err_deg": 0.0,
+        "r_foot_rot_err_deg": 0.0,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.012,
+        "pelvis_rot_offset_deg": 0.0,
+        "spine2_rot_offset_deg": 0.0
+      },
+      "blender_eval_wrist_err_mm": 1.49,
+      "blender_eval_foot_err_mm": 1.375,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 0.0
+    },
+    "TC1_DeepSquat": {
+      "frames": 24,
+      "frame_range": [
+        7,
+        30
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 1.526,
+        "r_wrist_pos_err_mm": 1.588,
+        "l_foot_pos_err_mm": 1.366,
+        "r_foot_pos_err_mm": 1.374,
+        "l_wrist_rot_err_deg": 19.691,
+        "r_wrist_rot_err_deg": 19.688,
+        "l_foot_rot_err_deg": 28.534,
+        "r_foot_rot_err_deg": 28.514,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.012,
+        "pelvis_rot_offset_deg": 0.0,
+        "spine2_rot_offset_deg": 0.0
+      },
+      "blender_eval_wrist_err_mm": 1.588,
+      "blender_eval_foot_err_mm": 1.374,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 14.72
+    },
+    "TC2_OverheadFarReach": {
+      "frames": 30,
+      "frame_range": [
+        36,
+        65
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 25.248,
+        "r_wrist_pos_err_mm": 32.048,
+        "l_foot_pos_err_mm": 1.371,
+        "r_foot_pos_err_mm": 1.384,
+        "l_wrist_rot_err_deg": 37.71,
+        "r_wrist_rot_err_deg": 22.913,
+        "l_foot_rot_err_deg": 0.0,
+        "r_foot_rot_err_deg": 0.0,
+        "head_rot_err_deg": 0.04,
+        "pelvis_pos_offset_mm": 0.011,
+        "pelvis_rot_offset_deg": 0.0,
+        "spine2_rot_offset_deg": 0.338
+      },
+      "blender_eval_wrist_err_mm": 31.973,
+      "blender_eval_foot_err_mm": 1.384,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0396,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 31.5
+    },
+    "TC3_CrossBodyTwist": {
+      "frames": 30,
+      "frame_range": [
+        71,
+        100
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 1.448,
+        "r_wrist_pos_err_mm": 4.334,
+        "l_foot_pos_err_mm": 1.369,
+        "r_foot_pos_err_mm": 1.376,
+        "l_wrist_rot_err_deg": 73.83,
+        "r_wrist_rot_err_deg": 35.162,
+        "l_foot_rot_err_deg": 0.0,
+        "r_foot_rot_err_deg": 0.0,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.011,
+        "pelvis_rot_offset_deg": 0.0,
+        "spine2_rot_offset_deg": 0.0
+      },
+      "blender_eval_wrist_err_mm": 3.81,
+      "blender_eval_foot_err_mm": 1.376,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 28.81
+    },
+    "TC4_FootYawWalk": {
+      "frames": 48,
+      "frame_range": [
+        106,
+        153
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 6.957,
+        "r_wrist_pos_err_mm": 7.359,
+        "l_foot_pos_err_mm": 23.424,
+        "r_foot_pos_err_mm": 23.524,
+        "l_wrist_rot_err_deg": 0.0,
+        "r_wrist_rot_err_deg": 0.0,
+        "l_foot_rot_err_deg": 17.49,
+        "r_foot_rot_err_deg": 2.972,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.096,
+        "pelvis_rot_offset_deg": 1.288,
+        "spine2_rot_offset_deg": 0.172
+      },
+      "blender_eval_wrist_err_mm": 0.002,
+      "blender_eval_foot_err_mm": 0.002,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0396,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 6.81,
+      "max_l_thigh_yaw_deg": 27.64
+    },
+    "TC5_HeadSpineTwist": {
+      "frames": 30,
+      "frame_range": [
+        159,
+        188
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 15.602,
+        "r_wrist_pos_err_mm": 15.886,
+        "l_foot_pos_err_mm": 1.385,
+        "r_foot_pos_err_mm": 1.396,
+        "l_wrist_rot_err_deg": 0.0,
+        "r_wrist_rot_err_deg": 0.0,
+        "l_foot_rot_err_deg": 0.0,
+        "r_foot_rot_err_deg": 0.0,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.016,
+        "pelvis_rot_offset_deg": 0.0,
+        "spine2_rot_offset_deg": 2.239
+      },
+      "blender_eval_wrist_err_mm": 5.611,
+      "blender_eval_foot_err_mm": 1.375,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0396,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 16.93
+    },
+    "TC6_ImpossibleTarget": {
+      "frames": 20,
+      "frame_range": [
+        194,
+        213
+      ],
+      "max_metrics": {
+        "l_wrist_pos_err_mm": 224.485,
+        "r_wrist_pos_err_mm": 33.787,
+        "l_foot_pos_err_mm": 0.597,
+        "r_foot_pos_err_mm": 114.93,
+        "l_wrist_rot_err_deg": 116.263,
+        "r_wrist_rot_err_deg": 0.0,
+        "l_foot_rot_err_deg": 0.0,
+        "r_foot_rot_err_deg": 83.233,
+        "head_rot_err_deg": 0.0,
+        "pelvis_pos_offset_mm": 0.459,
+        "pelvis_rot_offset_deg": 4.881,
+        "spine2_rot_offset_deg": 3.158
+      },
+      "blender_eval_wrist_err_mm": 224.485,
+      "blender_eval_foot_err_mm": 114.923,
+      "blender_eval_head_err_deg": 0.0,
+      "limit_violation_deg": 0.0,
+      "knee_neg_bend_count": 0,
+      "elbow_neg_bend_count": 0,
+      "max_frame_jump_deg": 1.36
+    }
+  },
+  "mapper_tc1_deep_squat": {
+    "frames": 24,
+    "max_decomp_err_deg": 0.0,
+    "max_blender_eval_pos_diff_mm": 0.003385,
+    "max_physics_roll_err_deg": null
+  }
+}

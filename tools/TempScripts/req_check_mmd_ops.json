@@ -1,5 +1,0 @@
-{
-  "code": "import bpy\nfor o in bpy.data.objects:\n    print(o.name, o.type, 'parent=', o.parent.name if o.parent else None, 'loc=', [round(x,4) for x in o.location], 'scale=', [round(x,4) for x in o.scale])\n",
-  "read_only": true,
-  "workspace": "d:\\Develop\\GOH_ModernSkeleton"
-}
