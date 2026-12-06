@@ -1,8 +1,8 @@
 {
   "v2_adult": {
-    "elapsed_s": 4.397,
+    "elapsed_s": 4.442,
     "nfev": 14,
-    "cost": 150.5437,
+    "cost": 150.5439,
     "success": true,
     "n_frames": 100,
     "spike_counts": {
@@ -23,15 +23,15 @@
       "l_ft_rot": 0,
       "r_ft_rot": 0
     },
-    "max_l_wrist_err_mm": 41.28,
-    "mean_l_wrist_err_mm": 11.415,
-    "max_r_wrist_err_mm": 85.085,
-    "mean_r_wrist_err_mm": 29.136,
-    "max_l_foot_err_mm": 70.103,
-    "mean_l_foot_err_mm": 32.846,
-    "max_r_foot_err_mm": 21.224,
+    "max_l_wrist_err_mm": 41.264,
+    "mean_l_wrist_err_mm": 11.413,
+    "max_r_wrist_err_mm": 85.126,
+    "mean_r_wrist_err_mm": 29.144,
+    "max_l_foot_err_mm": 70.149,
+    "mean_l_foot_err_mm": 32.842,
+    "max_r_foot_err_mm": 21.222,
     "mean_r_foot_err_mm": 11.284,
-    "max_pelvis_shift_mm": 160.656,
+    "max_pelvis_shift_mm": 160.624,
     "max_jump_deg": 16.09,
     "top_jumps": [
       {
@@ -47,7 +47,7 @@
       {
         "frame": 36,
         "node": "R_Elbow",
-        "jump_deg": 15.69
+        "jump_deg": 15.68
       },
       {
         "frame": 36,
@@ -62,7 +62,7 @@
     ]
   },
   "v2_small": {
-    "elapsed_s": 5.051,
+    "elapsed_s": 4.846,
     "nfev": 19,
     "cost": 249.3573,
     "success": true,
@@ -124,9 +124,9 @@
     ]
   },
   "v2_small_skin": {
-    "elapsed_s": 4.631,
-    "nfev": 19,
-    "cost": 248.747,
+    "elapsed_s": 4.736,
+    "nfev": 20,
+    "cost": 248.7462,
     "success": true,
     "n_frames": 100,
     "spike_counts": {
@@ -147,15 +147,15 @@
       "l_ft_rot": 0,
       "r_ft_rot": 0
     },
-    "max_l_wrist_err_mm": 58.783,
-    "mean_l_wrist_err_mm": 29.042,
-    "max_r_wrist_err_mm": 138.094,
-    "mean_r_wrist_err_mm": 85.548,
-    "max_l_foot_err_mm": 36.739,
-    "mean_l_foot_err_mm": 22.199,
-    "max_r_foot_err_mm": 26.434,
-    "mean_r_foot_err_mm": 15.128,
-    "max_pelvis_shift_mm": 315.698,
+    "max_l_wrist_err_mm": 58.781,
+    "mean_l_wrist_err_mm": 29.047,
+    "max_r_wrist_err_mm": 138.047,
+    "mean_r_wrist_err_mm": 85.537,
+    "max_l_foot_err_mm": 36.742,
+    "mean_l_foot_err_mm": 22.187,
+    "max_r_foot_err_mm": 26.432,
+    "mean_r_foot_err_mm": 15.103,
+    "max_pelvis_shift_mm": 315.949,
     "max_jump_deg": 18.79,
     "top_jumps": [
       {
@@ -166,17 +166,17 @@
       {
         "frame": 37,
         "node": "R_Wrist",
-        "jump_deg": 18.76
+        "jump_deg": 18.77
       },
       {
         "frame": 36,
         "node": "R_Elbow",
-        "jump_deg": 18.07
+        "jump_deg": 18.08
       },
       {
         "frame": 36,
         "node": "R_Wrist",
-        "jump_deg": 17.89
+        "jump_deg": 17.9
       },
       {
         "frame": 38,

@@ -2,6 +2,7 @@
 
 import math
 import os
+import sys
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
@@ -288,7 +289,15 @@ def bake_aligned_rig_to_rest_pose(
 def get_bridge_args() -> dict:
     """Return bridge ARGS dict when executed via GOH Live Bridge, else empty dict."""
     args = globals().get("ARGS")
-    return args if isinstance(args, dict) else {}
+    if isinstance(args, dict):
+        return args
+    try:
+        caller_args = sys._getframe(1).f_globals.get("ARGS")
+        if isinstance(caller_args, dict):
+            return caller_args
+    except Exception:
+        pass
+    return {}
 
 
 def resolve_armature_and_meshes(

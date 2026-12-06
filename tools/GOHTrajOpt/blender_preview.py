@@ -134,7 +134,8 @@ def bake_traj_opt_npz_to_blender(
 
 
 if __name__ in ("__main__", "__goh_bridge__"):
-    args = _rig_utils.get_bridge_args()
+    _raw_args = globals().get("ARGS")
+    args = _raw_args if isinstance(_raw_args, dict) else _rig_utils.get_bridge_args()
     default_blend = os.path.join(_WS_DIR, "assets", "GOH_Ref_Skeleton_V2_Small_Skin_Example.blend")
     default_npz = os.path.join(_WS_DIR, "tools", "TempScripts", "traj_opt_cannon_v2_small_skin.npz")
     RESULT = bake_traj_opt_npz_to_blender(

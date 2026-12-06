@@ -1,0 +1,282 @@
+{
+  "anim_run_empty_all": {
+    "v2_adult": {
+      "mode": "joint_angle",
+      "elapsed_s": 1.36,
+      "step1_nfev": 6,
+      "step1_cost": 8.7459,
+      "step1_success": true,
+      "step3_nfev": 4,
+      "step3_cost": 3.7526,
+      "step3_success": true,
+      "n_frames": 37,
+      "spike_counts": {
+        "pelvis_pos": 0,
+        "l_wr": 0,
+        "r_wr": 0,
+        "l_ft": 1,
+        "r_ft": 1,
+        "l_el": 0,
+        "r_el": 0,
+        "l_kn": 0,
+        "r_kn": 0,
+        "pelvis_rot": 0,
+        "spine2_rot": 0,
+        "head_rot": 0,
+        "l_wr_rot": 0,
+        "r_wr_rot": 0,
+        "l_ft_rot": 0,
+        "r_ft_rot": 0,
+        "ankle_mid_xy": 0,
+        "lowest_ankle_z": 1
+      },
+      "max_ankle_mid_xy_err_mm": 6.238,
+      "mean_ankle_mid_xy_err_mm": 1.684,
+      "ref_ankle_z_m": 0.1395,
+      "min_l_foot_z_m": 0.1467,
+      "min_r_foot_z_m": 0.1413,
+      "min_l_knee_z_m": 0.5493,
+      "min_r_knee_z_m": 0.5291,
+      "max_step3_leg_delta_deg": 0.463,
+      "max_step3_pelvis_z_delta_mm": 23.969,
+      "mean_limb_dir_err_deg": 0.511,
+      "max_jump_deg": 14.52,
+      "top_jumps": [
+        {
+          "frame": 17,
+          "node": "R_Knee",
+          "jump_deg": 14.52
+        },
+        {
+          "frame": 20,
+          "node": "R_Foot",
+          "jump_deg": 14.14
+        },
+        {
+          "frame": 18,
+          "node": "R_Knee",
+          "jump_deg": 13.98
+        },
+        {
+          "frame": 19,
+          "node": "R_Foot",
+          "jump_deg": 13.87
+        },
+        {
+          "frame": 18,
+          "node": "R_Foot",
+          "jump_deg": 13.79
+        }
+      ],
+      "max_pelvis_z_d2_mm": 9.903,
+      "max_stance_foot_above_ref_mm": 125.296,
+      "min_stance_foot_below_ref_mm": 1.758
+    },
+    "v2_small": {
+      "mode": "joint_angle",
+      "elapsed_s": 1.553,
+      "step1_nfev": 6,
+      "step1_cost": 7.9198,
+      "step1_success": true,
+      "step3_nfev": 4,
+      "step3_cost": 3.7368,
+      "step3_success": true,
+      "n_frames": 37,
+      "spike_counts": {
+        "pelvis_pos": 0,
+        "l_wr": 0,
+        "r_wr": 0,
+        "l_ft": 1,
+        "r_ft": 1,
+        "l_el": 0,
+        "r_el": 0,
+        "l_kn": 0,
+        "r_kn": 0,
+        "pelvis_rot": 0,
+        "spine2_rot": 0,
+        "head_rot": 0,
+        "l_wr_rot": 0,
+        "r_wr_rot": 0,
+        "l_ft_rot": 0,
+        "r_ft_rot": 0,
+        "ankle_mid_xy": 0,
+        "lowest_ankle_z": 1
+      },
+      "max_ankle_mid_xy_err_mm": 6.792,
+      "mean_ankle_mid_xy_err_mm": 1.653,
+      "ref_ankle_z_m": 0.1046,
+      "min_l_foot_z_m": 0.1126,
+      "min_r_foot_z_m": 0.1069,
+      "min_l_knee_z_m": 0.4042,
+      "min_r_knee_z_m": 0.3993,
+      "max_step3_leg_delta_deg": 0.465,
+      "max_step3_pelvis_z_delta_mm": 16.794,
+      "mean_limb_dir_err_deg": 0.426,
+      "max_jump_deg": 14.54,
+      "top_jumps": [
+        {
+          "frame": 17,
+          "node": "R_Knee",
+          "jump_deg": 14.54
+        },
+        {
+          "frame": 20,
+          "node": "R_Foot",
+          "jump_deg": 14.15
+        },
+        {
+          "frame": 18,
+          "node": "R_Knee",
+          "jump_deg": 13.99
+        },
+        {
+          "frame": 19,
+          "node": "R_Foot",
+          "jump_deg": 13.87
+        },
+        {
+          "frame": 2,
+          "node": "L_Foot",
+          "jump_deg": 13.81
+        }
+      ],
+      "max_pelvis_z_d2_mm": 9.79,
+      "max_stance_foot_above_ref_mm": 118.474,
+      "min_stance_foot_below_ref_mm": 2.288
+    },
+    "v2_small_skin": {
+      "mode": "joint_angle",
+      "elapsed_s": 1.586,
+      "step1_nfev": 6,
+      "step1_cost": 7.4521,
+      "step1_success": true,
+      "step3_nfev": 4,
+      "step3_cost": 3.7322,
+      "step3_success": true,
+      "n_frames": 37,
+      "spike_counts": {
+        "pelvis_pos": 0,
+        "l_wr": 0,
+        "r_wr": 0,
+        "l_ft": 1,
+        "r_ft": 1,
+        "l_el": 0,
+        "r_el": 0,
+        "l_kn": 0,
+        "r_kn": 0,
+        "pelvis_rot": 0,
+        "spine2_rot": 0,
+        "head_rot": 0,
+        "l_wr_rot": 0,
+        "r_wr_rot": 0,
+        "l_ft_rot": 0,
+        "r_ft_rot": 0,
+        "ankle_mid_xy": 0,
+        "lowest_ankle_z": 1
+      },
+      "max_ankle_mid_xy_err_mm": 6.791,
+      "mean_ankle_mid_xy_err_mm": 1.654,
+      "ref_ankle_z_m": 0.1044,
+      "min_l_foot_z_m": 0.1124,
+      "min_r_foot_z_m": 0.1067,
+      "min_l_knee_z_m": 0.404,
+      "min_r_knee_z_m": 0.3993,
+      "max_step3_leg_delta_deg": 0.465,
+      "max_step3_pelvis_z_delta_mm": 16.953,
+      "mean_limb_dir_err_deg": 0.424,
+      "max_jump_deg": 14.54,
+      "top_jumps": [
+        {
+          "frame": 17,
+          "node": "R_Knee",
+          "jump_deg": 14.54
+        },
+        {
+          "frame": 20,
+          "node": "R_Foot",
+          "jump_deg": 14.15
+        },
+        {
+          "frame": 18,
+          "node": "R_Knee",
+          "jump_deg": 13.99
+        },
+        {
+          "frame": 19,
+          "node": "R_Foot",
+          "jump_deg": 13.87
+        },
+        {
+          "frame": 2,
+          "node": "L_Foot",
+          "jump_deg": 13.8
+        }
+      ],
+      "max_pelvis_z_d2_mm": 9.812,
+      "max_stance_foot_above_ref_mm": 118.658,
+      "min_stance_foot_below_ref_mm": 2.284
+    }
+  },
+  "anim_sprint_gun_2hand_up": {
+    "v2_small_skin": {
+      "mode": "joint_angle",
+      "elapsed_s": 1.468,
+      "step1_nfev": 6,
+      "step1_cost": 17.5153,
+      "step1_success": true,
+      "step3_nfev": 0,
+      "step3_cost": 0.0,
+      "step3_success": true,
+      "n_frames": 94,
+      "half_body_rest_locked": true,
+      "spike_counts": {
+        "pelvis_pos": 0,
+        "l_wr": 2,
+        "r_wr": 0,
+        "l_ft": 0,
+        "r_ft": 0,
+        "l_el": 4,
+        "r_el": 0,
+        "l_kn": 0,
+        "r_kn": 0,
+        "pelvis_rot": 0,
+        "spine2_rot": 0,
+        "head_rot": 0,
+        "l_wr_rot": 0,
+        "r_wr_rot": 0,
+        "l_ft_rot": 0,
+        "r_ft_rot": 0
+      },
+      "max_jump_deg": 10.0,
+      "top_jumps": [
+        {
+          "frame": 64,
+          "node": "L_Wrist",
+          "jump_deg": 10.0
+        },
+        {
+          "frame": 10,
+          "node": "L_Shoulder",
+          "jump_deg": 9.3
+        },
+        {
+          "frame": 64,
+          "node": "L_Elbow",
+          "jump_deg": 9.14
+        },
+        {
+          "frame": 64,
+          "node": "L_Shoulder",
+          "jump_deg": 8.75
+        },
+        {
+          "frame": 11,
+          "node": "L_Shoulder",
+          "jump_deg": 8.63
+        }
+      ],
+      "max_pelvis_pos_drift_mm": 0.0,
+      "max_lower_rot_deg": 0.0
+    }
+  }
+}

@@ -1,7 +1,10 @@
 """GOHTrajOpt — Pure NumPy + SciPy Spatiotemporal Trajectory Optimization IK Solver."""
 
 from .traj_opt_solver import (
+    MODE_FULL_BODY,
+    MODE_JOINT_ANGLE,
     N_DOF,
+    SUPPORTED_MODES,
     PureLogicalSkeleton,
     TrajOptConfig,
     clean_position_spikes,
@@ -14,7 +17,10 @@ from .traj_opt_solver import (
 )
 
 __all__ = [
+    "MODE_FULL_BODY",
+    "MODE_JOINT_ANGLE",
     "N_DOF",
+    "SUPPORTED_MODES",
     "PureLogicalSkeleton",
     "TrajOptConfig",
     "clean_position_spikes",

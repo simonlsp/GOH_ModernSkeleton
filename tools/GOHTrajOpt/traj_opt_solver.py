@@ -316,10 +316,16 @@ class PureLogicalSkeleton:
         )
 
 
+MODE_FULL_BODY = "full_body"
+MODE_JOINT_ANGLE = "joint_angle"
+SUPPORTED_MODES = (MODE_FULL_BODY, MODE_JOINT_ANGLE)
+
+
 @dataclass
 class TrajOptConfig:
     """Configuration for Spatiotemporal Trajectory Optimization IK."""
 
+    mode: str = MODE_FULL_BODY
     fps: float = 30.0
 
     # Stage 0: Outlier-only spike cleaning (does NOT soften clean motion)
@@ -385,6 +391,41 @@ class TrajOptConfig:
     # Stage 3: Distal orientation smoothing (Wrist, Foot, Neck, Head)
     distal_comfort_pull: float = 0.08
     distal_acc_weight: float = 1.8
+
+    # ------------------------------------------------------------------
+    # "joint_angle" mode settings (rotation transfer + post-align + 3A)
+    # ------------------------------------------------------------------
+    # Step 1: Pure rotational trajectory optimization (no world pos / floor)
+    ja_w_limb_dir_upper: float = 4.5
+    ja_w_limb_dir_lower: float = 4.5
+    ja_w_limb_plane: float = 1.6
+    ja_w_limb_pole: float = 2.0
+    ja_w_hinge_angle: float = 3.0
+    ja_w_pelvis_rot: float = 6.0
+    ja_w_spine2_world_rot: float = 5.0
+    ja_w_clavicle: float = 3.0
+    ja_w_distal_rot_couple: float = 0.65
+    ja_pelvis_max_rot_deg: float = 15.0
+
+    # Step 2: Post-rotation Pelvis alignment (2a ankle-mid XY, 2b same-side lower-ankle Z)
+    ja_z_blend_band_m: float = 0.015
+
+    # Step 3 (Plan 3A): Upper body locked, Pelvis + Legs (14 DOF) floor & Z-switch polish
+    ja_step3_w_pelvis_xy: float = 12.0
+    ja_step3_w_pelvis_z: float = 8.0
+    ja_step3_w_pelvis_rot: float = 25.0
+    ja_step3_w_leg_pose: float = 14.0
+    ja_step3_w_floor_ankle: float = 80.0
+    ja_step3_w_floor_knee: float = 40.0
+    ja_step3_w_vel_pelvis_xy: float = 1.0
+    ja_step3_w_acc_pelvis_xy: float = 4.0
+    ja_step3_w_vel_pelvis_z: float = 3.0
+    ja_step3_w_acc_pelvis_z: float = 14.0
+    ja_step3_w_vel_leg: float = 1.0
+    ja_step3_w_acc_leg: float = 5.0
+    ja_step3_pelvis_max_shift_xy_m: float = 0.08
+    ja_step3_pelvis_max_shift_z_m: float = 0.25
+    ja_step3_pelvis_max_rot_deg: float = 8.0
 
 
 # ---------------------------------------------------------------------------
@@ -617,17 +658,6 @@ def extract_source_arrays_from_anm(
     r_kn = _pos("r_knee")
     r_ft = _pos("r_foot")
 
-    if ad.has_legs:
-        hip_mid = 0.5 * (l_th + r_th)
-        pelvis_pos = hip_mid + q_rotvec_vec(pelvis_rot, np.broadcast_to(ad.pelvis_from_hip_offset, hip_mid.shape))
-        xy_shift = np.array([pelvis_pos[0, 0], pelvis_pos[0, 1], 0.0], dtype=np.float64)
-        min_fz = float(min(np.min(l_ft[:, 2]), np.min(r_ft[:, 2])))
-        shift = np.array([xy_shift[0], xy_shift[1], -(ad.ref_ankle_z - min_fz)], dtype=np.float64)
-        for arr in (pelvis_pos, l_sh, l_el, l_wr, r_sh, r_el, r_wr, l_th, l_kn, l_ft, r_th, r_kn, r_ft):
-            arr -= shift
-    else:
-        pelvis_pos = np.broadcast_to(ad._ref_pelvis_head, (n_frames, 3)).copy()
-
     l_wr_rot = (
         xyzw_to_wxyz(ad._delta_quat_seq(ad.bones["l_wrist"], ad.rest_ref.l_wrist_rot_xyzw, apply_upper_fix=True))
         if ad.has_l_arm
@@ -649,16 +679,19 @@ def extract_source_arrays_from_anm(
         else ident_seq.copy()
     )
 
+    # Clean isolated spikes BEFORE computing min_fz / pelvis_pos[0] anchor so glitches
+    # never corrupt ground height or XY origin alignment.
     spike_counts: Dict[str, int] = {}
     if cfg.enable_spike_cleaning:
         for nm, arr in (
-            ("pelvis_pos", pelvis_pos),
             ("l_wr", l_wr), ("r_wr", r_wr), ("l_ft", l_ft), ("r_ft", r_ft),
             ("l_el", l_el), ("r_el", r_el), ("l_kn", l_kn), ("r_kn", r_kn),
+            ("l_sh", l_sh), ("r_sh", r_sh), ("l_th", l_th), ("r_th", r_th),
         ):
             cleaned, cnt = clean_position_spikes(arr, cfg.pos_spike_abs_m, cfg.pos_spike_mad_mult)
             arr[:] = cleaned
-            spike_counts[nm] = cnt
+            if nm not in ("l_sh", "r_sh", "l_th", "r_th"):
+                spike_counts[nm] = cnt
         for nm, qarr in (
             ("pelvis_rot", pelvis_rot), ("spine2_rot", spine2_rot), ("head_rot", head_rot),
             ("l_wr_rot", l_wr_rot), ("r_wr_rot", r_wr_rot),
@@ -667,6 +700,31 @@ def extract_source_arrays_from_anm(
             cleaned_q, cnt = clean_quaternion_spikes(qarr, cfg.rot_spike_abs_deg, cfg.rot_spike_mad_mult)
             qarr[:] = cleaned_q
             spike_counts[nm] = cnt
+
+    if ad.has_legs:
+        hip_mid = 0.5 * (l_th + r_th)
+        pelvis_pos = hip_mid + q_rotvec_vec(pelvis_rot, np.broadcast_to(ad.pelvis_from_hip_offset, hip_mid.shape))
+        if cfg.enable_spike_cleaning:
+            cleaned_pv, pv_cnt = clean_position_spikes(pelvis_pos, cfg.pos_spike_abs_m, cfg.pos_spike_mad_mult)
+            pelvis_pos[:] = cleaned_pv
+            spike_counts["pelvis_pos"] = pv_cnt
+        xy_shift = np.array([pelvis_pos[0, 0], pelvis_pos[0, 1], 0.0], dtype=np.float64)
+        min_fz = float(min(np.min(l_ft[:, 2]), np.min(r_ft[:, 2])))
+        shift = np.array([xy_shift[0], xy_shift[1], -(ad.ref_ankle_z - min_fz)], dtype=np.float64)
+        for arr in (pelvis_pos, l_sh, l_el, l_wr, r_sh, r_el, r_wr, l_th, l_kn, l_ft, r_th, r_kn, r_ft):
+            arr -= shift
+    else:
+        pelvis_pos = np.broadcast_to(ad._ref_pelvis_head, (n_frames, 3)).copy()
+        if cfg.enable_spike_cleaning:
+            spike_counts["pelvis_pos"] = 0
+
+    # Reorder spike_counts keys cleanly
+    if cfg.enable_spike_cleaning:
+        ordered_keys = (
+            "pelvis_pos", "l_wr", "r_wr", "l_ft", "r_ft", "l_el", "r_el", "l_kn", "r_kn",
+            "pelvis_rot", "spine2_rot", "head_rot", "l_wr_rot", "r_wr_rot", "l_ft_rot", "r_ft_rot",
+        )
+        spike_counts = {k: spike_counts.get(k, 0) for k in ordered_keys}
 
     l_fcurl = ad._extract_finger_curl_seq("l")
     r_fcurl = ad._extract_finger_curl_seq("r")
@@ -1095,35 +1153,21 @@ def _build_bounds(t: int, skel: PureLogicalSkeleton, cfg: TrajOptConfig) -> Tupl
 # Main Spatiotemporal Solver
 # ---------------------------------------------------------------------------
 
-def solve_trajectory_opt(
-    anm: Any,
+def _build_cone_specs(
     skel: PureLogicalSkeleton,
-    cfg: Optional[TrajOptConfig] = None,
-) -> Dict[str, Any]:
-    """Solve full-sequence IK on a pure-NumPy GOH skeleton using Spatiotemporal TRF Optimization."""
-    t0 = time.perf_counter()
-    cfg = cfg or TrajOptConfig()
-    src = extract_source_arrays_from_anm(anm, skel, cfg)
-    t = src["n_frames"]
-    seed_info = compute_ja_seed_and_planes(src, skel, cfg)
-    x_ja = seed_info["x_ja"]
-    planes = seed_info["planes"]
-
-    # Clamp initial seed strictly inside bounds (start directly from source joint_angle pose)
-    lb, ub = _build_bounds(t, skel, cfg)
-    x0_2d = np.clip(x_ja.ravel(), lb + 1e-6, ub - 1e-6).reshape(t, N_DOF)
-
-    idx = skel.name_to_idx
-    # Precompute swing cone & twist limits for smooth continuous comfort + barrier potentials
-    cone_specs = []
-    for col0, nname, has_tw in (
+    node_entries: Sequence[Tuple[int, str, bool]] = (
         (6, "M_Spine_1", True), (9, "M_Spine_2", True),
         (12, "L_Clavicle", False), (14, "R_Clavicle", False),
         (16, "L_Shoulder", True), (20, "R_Shoulder", True),
         (24, "L_Thigh", True), (28, "R_Thigh", True),
-    ):
+    ),
+) -> List[Tuple[int, bool, float, float, float, float, float, float]]:
+    """Precompute swing cone & twist limits for smooth continuous comfort + barrier potentials."""
+    idx = skel.name_to_idx
+    specs = []
+    for col0, nname, has_tw in node_entries:
         lim = skel.limits[idx[nname]]
-        cone_specs.append((
+        specs.append((
             col0,
             has_tw,
             math.radians(lim["flex_pos_deg"]),
@@ -1133,6 +1177,650 @@ def solve_trajectory_opt(
             math.radians(lim["twist_min_deg"]),
             math.radians(lim["twist_max_deg"]),
         ))
+    return specs
+
+
+def _cone_comfort_cols(
+    X: np.ndarray,
+    cone_specs: Sequence[Tuple[int, bool, float, float, float, float, float, float]],
+    w_comfort_zone: float,
+    w_cone_barrier: float,
+) -> np.ndarray:
+    """Compute smooth quartic comfort + C-inf softplus cone barrier residuals."""
+    comf_cols = []
+    for c0, has_tw, fp, fn, lp, ln, tw_lo, tw_hi in cone_specs:
+        fx = X[:, c0]
+        ly = X[:, c0 + 1]
+        lx = 0.5 * (fp + fn) + 0.5 * (fp - fn) * np.tanh(fx / 0.08)
+        ly_lim = 0.5 * (lp + ln) + 0.5 * (lp - ln) * np.tanh(ly / 0.08)
+        ux = fx / np.maximum(lx, 1e-4)
+        uy = ly / np.maximum(ly_lim, 1e-4)
+        rad = np.sqrt(ux * ux + uy * uy + 1e-8)
+        comf_cols.append(w_comfort_zone * rad * ux)
+        comf_cols.append(w_comfort_zone * rad * uy)
+        comf_cols.append(w_cone_barrier * _softplus(rad - 0.94, 0.04))
+        if has_tw:
+            tw = X[:, c0 + 2]
+            tw_mid = 0.5 * (tw_hi + tw_lo)
+            tw_half = max(0.5 * (tw_hi - tw_lo), 1e-4)
+            utw = (tw - tw_mid) / tw_half
+            comf_cols.append(w_comfort_zone * utw * np.abs(utw))
+    return np.column_stack(comf_cols)
+
+
+def _build_block_tridiag_sparsity(t: int, n_dof: int, m_f: int) -> Any:
+    """Build exact block-diagonal + temporal velocity/acceleration sparsity pattern."""
+    n_vel = max(0, t - 1) * n_dof
+    n_acc = max(0, t - 2) * n_dof
+    total_rows = t * m_f + n_vel + n_acc
+    S = lil_matrix((total_rows, t * n_dof), dtype=np.int8)
+    for i in range(t):
+        S[i * m_f : (i + 1) * m_f, i * n_dof : (i + 1) * n_dof] = 1
+    row_off = t * m_f
+    for i in range(max(0, t - 1)):
+        for d in range(n_dof):
+            S[row_off + i * n_dof + d, i * n_dof + d] = 1
+            S[row_off + i * n_dof + d, (i + 1) * n_dof + d] = 1
+    row_off += n_vel
+    for i in range(max(0, t - 2)):
+        for d in range(n_dof):
+            S[row_off + i * n_dof + d, i * n_dof + d] = 1
+            S[row_off + i * n_dof + d, (i + 1) * n_dof + d] = 1
+            S[row_off + i * n_dof + d, (i + 2) * n_dof + d] = 1
+    return S.tocsc()
+
+
+def _finalize_distal_and_fk(
+    fk_sol: Dict[str, np.ndarray],
+    src: Dict[str, Any],
+    skel: PureLogicalSkeleton,
+    cfg: TrajOptConfig,
+) -> Tuple[np.ndarray, np.ndarray, List[Tuple[float, int, str]]]:
+    """Run Stage 3 decoupled distal solves, enforce exact limits, and compute 19-node FK."""
+    t = src["n_frames"]
+    idx = skel.name_to_idx
+
+    q_nodes = np.zeros((t, len(skel.nodes), 4), dtype=np.float64)
+    q_nodes[:, idx["Pelvis"]] = fk_sol["q_pv"]
+    q_nodes[:, idx["M_Spine_1"]] = fk_sol["q_s1"]
+    q_nodes[:, idx["M_Spine_2"]] = fk_sol["q_s2"]
+    q_nodes[:, idx["L_Clavicle"]] = fk_sol["q_l_cl"]
+    q_nodes[:, idx["R_Clavicle"]] = fk_sol["q_r_cl"]
+    q_nodes[:, idx["L_Shoulder"]] = fk_sol["q_l_sh"]
+    q_nodes[:, idx["L_Elbow"]] = fk_sol["q_l_el"]
+    q_nodes[:, idx["R_Shoulder"]] = fk_sol["q_r_sh"]
+    q_nodes[:, idx["R_Elbow"]] = fk_sol["q_r_el"]
+    q_nodes[:, idx["L_Thigh"]] = fk_sol["q_l_th"]
+    q_nodes[:, idx["L_Knee"]] = fk_sol["q_l_kn"]
+    q_nodes[:, idx["R_Thigh"]] = fk_sol["q_r_th"]
+    q_nodes[:, idx["R_Knee"]] = fk_sol["q_r_kn"]
+
+    def solve_distal_chain_pair(
+        parent_q: np.ndarray,
+        tgt_q: np.ndarray,
+        child_idx: int,
+    ) -> np.ndarray:
+        """Clamp target orientation in anatomical space and apply light comfort + temporal smoothing."""
+        basis = skel.anat_bases[child_idx]
+        lim = skel.limits[child_idx]
+        params = np.zeros((t, 3), dtype=np.float64)
+        for i in range(t):
+            q_rel = q_norm(q_mul(q_conj(parent_q[i]), tgt_q[i]))
+            params[i] = local_q_to_anat_params(q_rel, basis, lim)
+        params = params * (1.0 - cfg.distal_comfort_pull)
+        if t >= 3 and cfg.distal_acc_weight > 0.0:
+            lam = cfg.distal_acc_weight * 0.25
+            d2 = np.zeros((t - 2, t), dtype=np.float64)
+            for r in range(t - 2):
+                d2[r, r] = 1.0
+                d2[r, r + 1] = -2.0
+                d2[r, r + 2] = 1.0
+            A = np.eye(t, dtype=np.float64) + lam * (d2.T @ d2)
+            params = np.linalg.solve(A, params)
+        out_q = np.zeros((t, 4), dtype=np.float64)
+        for i in range(t):
+            q_cl = project_limit_q(
+                anat_params_to_local_q_batch(
+                    np.array([params[i, 0]]), np.array([params[i, 1]]), np.array([params[i, 2]]), basis
+                )[0],
+                basis,
+                lim,
+            )
+            out_q[i] = q_norm(q_mul(parent_q[i], q_cl))
+        return out_q
+
+    nk_i, hd_i = idx["M_Neck"], idx["M_Head"]
+    if src["has_head"]:
+        q_nk_tgt = np.zeros((t, 4), dtype=np.float64)
+        for i in range(t):
+            q_nh = q_norm(q_mul(q_conj(fk_sol["q_s2"][i]), src["head_rot"][i]))
+            q_nk_tgt[i] = q_norm(q_mul(fk_sol["q_s2"][i], q_slerp(np.array([1.0, 0.0, 0.0, 0.0]), q_nh, 0.40)))
+        q_nodes[:, nk_i] = solve_distal_chain_pair(fk_sol["q_s2"], q_nk_tgt, nk_i)
+        q_nodes[:, hd_i] = solve_distal_chain_pair(q_nodes[:, nk_i], src["head_rot"], hd_i)
+    else:
+        q_nodes[:, nk_i] = fk_sol["q_s2"]
+        q_nodes[:, hd_i] = fk_sol["q_s2"]
+
+    for has_arm, has_rot, el_key, wr_key, tgt_key in (
+        (src["has_l_arm"], src["has_l_wrist_rot"], "q_l_el", "L_Wrist", "l_wr_rot"),
+        (src["has_r_arm"], src["has_r_wrist_rot"], "q_r_el", "R_Wrist", "r_wr_rot"),
+    ):
+        wi = idx[wr_key]
+        if has_arm and has_rot:
+            q_nodes[:, wi] = solve_distal_chain_pair(fk_sol[el_key], src[tgt_key], wi)
+        else:
+            q_nodes[:, wi] = fk_sol[el_key]
+
+    for kn_key, ft_key, tgt_key in (
+        ("q_l_kn", "L_Foot", "l_ft_rot"),
+        ("q_r_kn", "R_Foot", "r_ft_rot"),
+    ):
+        fi_idx = idx[ft_key]
+        if src["has_legs"]:
+            q_nodes[:, fi_idx] = solve_distal_chain_pair(fk_sol[kn_key], src[tgt_key], fi_idx)
+        else:
+            q_nodes[:, fi_idx] = fk_sol["q_pv"]
+
+    pos_nodes = np.zeros((t, len(skel.nodes), 3), dtype=np.float64)
+    pos_nodes[:, idx["Pelvis"]] = fk_sol["p_pv"]
+    for ni in skel.topo_order:
+        nd = skel.nodes[ni]
+        pi = nd["parent_idx"]
+        if pi is None:
+            continue
+        lim = skel.limits[ni]
+        basis = skel.anat_bases[ni]
+        for i in range(t):
+            q_rel = q_norm(q_mul(q_conj(q_nodes[i, pi]), q_nodes[i, ni]))
+            q_cl = project_limit_q(q_rel, basis, lim)
+            q_nodes[i, ni] = q_norm(q_mul(q_nodes[i, pi], q_cl))
+            pos_nodes[i, ni] = pos_nodes[i, pi] + q_rotvec_vec(q_nodes[i, pi], skel.rest_offsets[ni])
+
+    jumps: List[Tuple[float, int, str]] = []
+    for i in range(1, t):
+        for ni, nd in enumerate(skel.nodes):
+            ang = q_angle_deg(q_nodes[i - 1, ni], q_nodes[i, ni])
+            jumps.append((ang, i, nd["name"]))
+    jumps.sort(reverse=True)
+    return pos_nodes, q_nodes, jumps
+
+
+def _solve_joint_angle_traj_opt(
+    src: Dict[str, Any],
+    skel: PureLogicalSkeleton,
+    cfg: TrajOptConfig,
+    t0: float,
+) -> Dict[str, Any]:
+    """3-step spatiotemporal rotation-transfer solver (no 4-limb world pos in Step 1).
+
+    Step 1: Pure rotational trajectory optimization (zero Pelvis shift, no floor constraints).
+    Step 2: Post-rotation Pelvis shift (2a ankle-midpoint XY, 2b same-side lower-ankle Z
+            with smooth L/R blend and outlier cleaning).
+    Step 3 (Plan 3A): Lock upper body; optimize 14-DOF (Pelvis + Thighs + Knees) for
+            smooth floor clearance and L/R Z-switch smoothing without altering pose.
+    """
+    t = src["n_frames"]
+    idx = skel.name_to_idx
+    seed_info = compute_ja_seed_and_planes(src, skel, cfg)
+    x_ja = seed_info["x_ja"]
+    planes = seed_info["planes"]
+
+    lb_full, ub_full = _build_bounds(t, skel, cfg)
+    lb_1 = lb_full[:N_DOF].copy()
+    ub_1 = ub_full[:N_DOF].copy()
+    pv_r = math.radians(cfg.ja_pelvis_max_rot_deg)
+    lb_1[3:6] = -pv_r
+    ub_1[3:6] = pv_r
+
+    # Select active rotational DOFs (never include Pelvis XYZ [0:3] in Step 1;
+    # keep missing limbs/pelvis fixed at Rest Pose 0 for half-body overlay clips).
+    active_cols: List[int] = []
+    if src["has_pelvis"]:
+        active_cols.extend([3, 4, 5])
+    if src["has_spine2"]:
+        active_cols.extend(range(6, 12))
+    if src["has_l_arm"]:
+        active_cols.extend([12, 13, 16, 17, 18, 19])
+    if src["has_r_arm"]:
+        active_cols.extend([14, 15, 20, 21, 22, 23])
+    if src["has_legs"]:
+        active_cols.extend(range(24, 32))
+    active_arr = np.asarray(active_cols, dtype=np.int64)
+    n_act = len(active_cols)
+
+    if n_act == 0:
+        X_step1 = np.zeros((t, N_DOF), dtype=np.float64)
+        res1_nfev, res1_cost, res1_success = 0, 0.0, True
+    else:
+        lb_act = np.tile(lb_1[active_arr], t)
+        ub_act = np.tile(ub_1[active_arr], t)
+        x0_act = np.clip(x_ja[:, active_arr].ravel(), lb_act + 1e-6, ub_act - 1e-6)
+
+        def _unit_dir(p0: np.ndarray, p1: np.ndarray) -> np.ndarray:
+            v = p1 - p0
+            return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-8)
+
+        u_l_up_src = _unit_dir(src["l_sh"], src["l_el"])
+        u_l_lo_src = _unit_dir(src["l_el"], src["l_wr"])
+        u_r_up_src = _unit_dir(src["r_sh"], src["r_el"])
+        u_r_lo_src = _unit_dir(src["r_el"], src["r_wr"])
+        u_l_th_src = _unit_dir(src["l_th"], src["l_kn"])
+        u_l_shn_src = _unit_dir(src["l_kn"], src["l_ft"])
+        u_r_th_src = _unit_dir(src["r_th"], src["r_kn"])
+        u_r_shn_src = _unit_dir(src["r_kn"], src["r_ft"])
+
+        len_l_up = max(float(np.linalg.norm(skel.rest_offsets[idx["L_Elbow"]])), 1e-6)
+        len_l_lo = max(float(np.linalg.norm(skel.rest_offsets[idx["L_Wrist"]])), 1e-6)
+        len_r_up = max(float(np.linalg.norm(skel.rest_offsets[idx["R_Elbow"]])), 1e-6)
+        len_r_lo = max(float(np.linalg.norm(skel.rest_offsets[idx["R_Wrist"]])), 1e-6)
+        len_l_th = max(float(np.linalg.norm(skel.rest_offsets[idx["L_Knee"]])), 1e-6)
+        len_l_shn = max(float(np.linalg.norm(skel.rest_offsets[idx["L_Foot"]])), 1e-6)
+        len_r_th = max(float(np.linalg.norm(skel.rest_offsets[idx["R_Knee"]])), 1e-6)
+        len_r_shn = max(float(np.linalg.norm(skel.rest_offsets[idx["R_Foot"]])), 1e-6)
+
+        n_l_arm, u_l_arm, c_l_arm = planes["L_Arm"]
+        n_r_arm, u_r_arm, c_r_arm = planes["R_Arm"]
+        n_l_leg, u_l_leg, c_l_leg = planes["L_Leg"]
+        n_r_leg, u_r_leg, c_r_leg = planes["R_Leg"]
+
+        cone_entries: List[Tuple[int, str, bool]] = []
+        if src["has_spine2"]:
+            cone_entries.extend([(6, "M_Spine_1", True), (9, "M_Spine_2", True)])
+        if src["has_l_arm"]:
+            cone_entries.extend([(12, "L_Clavicle", False), (16, "L_Shoulder", True)])
+        if src["has_r_arm"]:
+            cone_entries.extend([(14, "R_Clavicle", False), (20, "R_Shoulder", True)])
+        if src["has_legs"]:
+            cone_entries.extend([(24, "L_Thigh", True), (28, "R_Thigh", True)])
+        cone_specs_ja = _build_cone_specs(skel, cone_entries) if cone_entries else []
+
+        # Precompute distal basis quaternions & twist bounds for smooth axial twist coupling
+        def _distal_couple_meta(node_name: str) -> Tuple[np.ndarray, float, float, float]:
+            ni = idx[node_name]
+            lim = skel.limits[ni]
+            return (
+                mat3_to_q(skel.anat_bases[ni]),
+                math.radians(lim["twist_min_deg"]),
+                math.radians(lim["twist_max_deg"]),
+                float(lim.get("twist_scale", 1.0)),
+            )
+
+        l_wr_meta = _distal_couple_meta("L_Wrist")
+        r_wr_meta = _distal_couple_meta("R_Wrist")
+        l_ft_meta = _distal_couple_meta("L_Foot")
+        r_ft_meta = _distal_couple_meta("R_Foot")
+
+        def _distal_excess(
+            q_parent: np.ndarray,
+            tgt_q: np.ndarray,
+            u_up: np.ndarray,
+            u_lo: np.ndarray,
+            meta: Tuple[np.ndarray, float, float, float],
+        ) -> np.ndarray:
+            q_b, tw_lo, tw_hi, tw_scale = meta
+            q_rel = q_norm(q_mul(q_conj(q_parent), tgt_q))
+            q_anat = q_norm(q_mul(q_conj(q_b[None, :]), q_mul(q_rel, q_b[None, :])))
+            tw_rad = 2.0 * np.arctan2(q_anat[:, 3], q_anat[:, 0]) * tw_scale
+            excess = _softplus(tw_rad - tw_hi, 0.04) - _softplus(tw_lo - tw_rad, 0.04)
+            bend_align = np.maximum(0.20, 0.5 * (1.0 + np.sum(u_up * u_lo, axis=1)))
+            return cfg.ja_w_distal_rot_couple * bend_align * excess
+
+        vel_w_act = np.full(n_act, cfg.w_vel_rot, dtype=np.float64)
+        acc_w_act = np.full(n_act, cfg.w_acc_rot, dtype=np.float64)
+        for j, col in enumerate(active_cols):
+            if 3 <= col <= 5:
+                acc_w_act[j] *= 1.4
+            elif 6 <= col <= 11:
+                acc_w_act[j] *= 1.2
+
+        pref_el = math.radians(cfg.preferred_elbow_deg)
+        pref_kn = math.radians(cfg.preferred_knee_deg)
+
+        def residuals_step1(z_flat: np.ndarray) -> np.ndarray:
+            Z = z_flat.reshape(t, n_act)
+            X = np.zeros((t, N_DOF), dtype=np.float64)
+            X[:, active_arr] = Z
+            fk = forward_kinematics_core_batch(X, src, skel)
+            parts: List[np.ndarray] = []
+            frame_blocks: List[np.ndarray] = []
+
+            if src["has_pelvis"]:
+                frame_blocks.append(cfg.ja_w_pelvis_rot * X[:, 3:6])
+            if src["has_spine2"]:
+                q_s2_err = q_mul(fk["q_s2"], q_conj(src["spine2_rot"]))
+                frame_blocks.append(cfg.ja_w_spine2_world_rot * q_to_rotvec(q_s2_err))
+                frame_blocks.append(cfg.w_ja_spine * (X[:, 6:12] - x_ja[:, 6:12]))
+
+            if src["has_l_arm"]:
+                u_up = (fk["p_l_el"] - fk["p_l_sh"]) / len_l_up
+                u_lo = (fk["p_l_wr"] - fk["p_l_el"]) / len_l_lo
+                frame_blocks.append(cfg.ja_w_clavicle * (X[:, 12:14] - x_ja[:, 12:14]))
+                frame_blocks.append(cfg.ja_w_limb_dir_upper * (u_up - u_l_up_src))
+                frame_blocks.append(cfg.ja_w_limb_dir_lower * (u_lo - u_l_lo_src))
+                frame_blocks.append(cfg.ja_w_hinge_angle * (X[:, 19:20] - x_ja[:, 19:20]))
+                frame_blocks.append(cfg.w_ja_shoulder * (X[:, 16:19] - x_ja[:, 16:19]))
+                frame_blocks.append(_limb_frame_residual(
+                    fk["p_l_sh"], fk["p_l_el"], fk["p_l_wr"],
+                    n_l_arm, u_l_arm, c_l_arm, cfg.ja_w_limb_plane, cfg.ja_w_limb_pole
+                ))
+                frame_blocks.append((0.5 * cfg.w_preferred_hinge) * _softplus(pref_el - X[:, 19:20], 0.04))
+                if src["has_l_wrist_rot"] and cfg.ja_w_distal_rot_couple > 0.0:
+                    frame_blocks.append(_distal_excess(fk["q_l_el"], src["l_wr_rot"], u_up, u_lo, l_wr_meta)[:, None])
+
+            if src["has_r_arm"]:
+                u_up = (fk["p_r_el"] - fk["p_r_sh"]) / len_r_up
+                u_lo = (fk["p_r_wr"] - fk["p_r_el"]) / len_r_lo
+                frame_blocks.append(cfg.ja_w_clavicle * (X[:, 14:16] - x_ja[:, 14:16]))
+                frame_blocks.append(cfg.ja_w_limb_dir_upper * (u_up - u_r_up_src))
+                frame_blocks.append(cfg.ja_w_limb_dir_lower * (u_lo - u_r_lo_src))
+                frame_blocks.append(cfg.ja_w_hinge_angle * (X[:, 23:24] - x_ja[:, 23:24]))
+                frame_blocks.append(cfg.w_ja_shoulder * (X[:, 20:23] - x_ja[:, 20:23]))
+                frame_blocks.append(_limb_frame_residual(
+                    fk["p_r_sh"], fk["p_r_el"], fk["p_r_wr"],
+                    n_r_arm, u_r_arm, c_r_arm, cfg.ja_w_limb_plane, cfg.ja_w_limb_pole
+                ))
+                frame_blocks.append((0.5 * cfg.w_preferred_hinge) * _softplus(pref_el - X[:, 23:24], 0.04))
+                if src["has_r_wrist_rot"] and cfg.ja_w_distal_rot_couple > 0.0:
+                    frame_blocks.append(_distal_excess(fk["q_r_el"], src["r_wr_rot"], u_up, u_lo, r_wr_meta)[:, None])
+
+            if src["has_legs"]:
+                u_l_up = (fk["p_l_kn"] - fk["p_l_th"]) / len_l_th
+                u_l_lo = (fk["p_l_ft"] - fk["p_l_kn"]) / len_l_shn
+                u_r_up = (fk["p_r_kn"] - fk["p_r_th"]) / len_r_th
+                u_r_lo = (fk["p_r_ft"] - fk["p_r_kn"]) / len_r_shn
+                frame_blocks.append(cfg.ja_w_limb_dir_upper * (u_l_up - u_l_th_src))
+                frame_blocks.append(cfg.ja_w_limb_dir_lower * (u_l_lo - u_l_shn_src))
+                frame_blocks.append(cfg.ja_w_hinge_angle * (X[:, 27:28] - x_ja[:, 27:28]))
+                frame_blocks.append(cfg.w_ja_thigh * (X[:, 24:27] - x_ja[:, 24:27]))
+                frame_blocks.append(_limb_frame_residual(
+                    fk["p_l_th"], fk["p_l_kn"], fk["p_l_ft"],
+                    n_l_leg, u_l_leg, c_l_leg, cfg.ja_w_limb_plane, cfg.ja_w_limb_pole
+                ))
+                frame_blocks.append(cfg.ja_w_limb_dir_upper * (u_r_up - u_r_th_src))
+                frame_blocks.append(cfg.ja_w_limb_dir_lower * (u_r_lo - u_r_shn_src))
+                frame_blocks.append(cfg.ja_w_hinge_angle * (X[:, 31:32] - x_ja[:, 31:32]))
+                frame_blocks.append(cfg.w_ja_thigh * (X[:, 28:31] - x_ja[:, 28:31]))
+                frame_blocks.append(_limb_frame_residual(
+                    fk["p_r_th"], fk["p_r_kn"], fk["p_r_ft"],
+                    n_r_leg, u_r_leg, c_r_leg, cfg.ja_w_limb_plane, cfg.ja_w_limb_pole
+                ))
+                frame_blocks.append((0.5 * cfg.w_preferred_hinge) * _softplus(pref_kn - X[:, 27:28], 0.04))
+                frame_blocks.append((0.5 * cfg.w_preferred_hinge) * _softplus(pref_kn - X[:, 31:32], 0.04))
+                if cfg.ja_w_distal_rot_couple > 0.0:
+                    frame_blocks.append(_distal_excess(fk["q_l_kn"], src["l_ft_rot"], u_l_up, u_l_lo, l_ft_meta)[:, None])
+                    frame_blocks.append(_distal_excess(fk["q_r_kn"], src["r_ft_rot"], u_r_up, u_r_lo, r_ft_meta)[:, None])
+
+            if cone_specs_ja:
+                frame_blocks.append(_cone_comfort_cols(X, cone_specs_ja, cfg.w_comfort_zone, cfg.w_cone_barrier))
+
+            per_frame = np.hstack(frame_blocks)
+            parts.append(per_frame.ravel())
+            if t >= 2:
+                parts.append((np.diff(Z, axis=0) * vel_w_act[None, :]).ravel())
+            if t >= 3:
+                d2 = Z[2:] - 2.0 * Z[1:-1] + Z[:-2]
+                parts.append((d2 * acc_w_act[None, :]).ravel())
+            return np.concatenate(parts)
+
+        r0_1 = residuals_step1(x0_act)
+        m_f1 = (r0_1.shape[0] - max(0, t - 1) * n_act - max(0, t - 2) * n_act) // t
+        S1 = _build_block_tridiag_sparsity(t, n_act, m_f1)
+        res1 = least_squares(
+            residuals_step1,
+            x0_act,
+            bounds=(lb_act, ub_act),
+            method="trf",
+            jac_sparsity=S1,
+            max_nfev=cfg.max_nfev,
+            ftol=cfg.ftol,
+            xtol=cfg.xtol,
+            verbose=0,
+        )
+        X_step1 = np.zeros((t, N_DOF), dtype=np.float64)
+        X_step1[:, active_arr] = res1.x.reshape(t, n_act)
+        res1_nfev, res1_cost, res1_success = int(res1.nfev), float(res1.cost), bool(res1.success)
+
+    # Step 2 + Step 3 only apply when full-body Pelvis + Legs exist;
+    # half-body overlays stay anchored at Rest Pose with zero lower-body drift.
+    if not (src["has_legs"] and src["has_pelvis"]):
+        fk_final = forward_kinematics_core_batch(X_step1, src, skel)
+        pos_nodes, q_nodes, jumps = _finalize_distal_and_fk(fk_final, src, skel, cfg)
+        elapsed_s = time.perf_counter() - t0
+        metrics = {
+            "mode": cfg.mode,
+            "elapsed_s": round(elapsed_s, 3),
+            "step1_nfev": res1_nfev,
+            "step1_cost": round(res1_cost, 4),
+            "step1_success": res1_success,
+            "step3_nfev": 0,
+            "step3_cost": 0.0,
+            "step3_success": True,
+            "n_frames": t,
+            "half_body_rest_locked": True,
+            "spike_counts": src["spike_counts"],
+            "max_jump_deg": round(jumps[0][0], 2) if jumps else 0.0,
+            "top_jumps": [
+                {"frame": fi, "node": nm, "jump_deg": round(ang, 2)}
+                for ang, fi, nm in jumps[:5]
+            ],
+        }
+        return {
+            "pos_nodes": pos_nodes,
+            "q_nodes_wxyz": q_nodes,
+            "extras": {
+                "l_toe_deg": src["l_toe_deg"],
+                "r_toe_deg": src["r_toe_deg"],
+                "l_thumb_curl": src["l_thumb_curl"],
+                "l_fingers_curl": src["l_fingers_curl"],
+                "r_thumb_curl": src["r_thumb_curl"],
+                "r_fingers_curl": src["r_fingers_curl"],
+            },
+            "metrics": metrics,
+        }
+
+    # --- Step 2: Post-rotation Pelvis shift ---
+    fk1 = forward_kinematics_core_batch(X_step1, src, skel)
+
+    # 2a: Ankle-midpoint XY alignment (with outlier spike cleaning on source midpoint)
+    src_ankle_mid_xy = 0.5 * (src["l_ft"][:, :2] + src["r_ft"][:, :2])
+    if cfg.enable_spike_cleaning:
+        mid_3d = np.column_stack([src_ankle_mid_xy, np.zeros(t, dtype=np.float64)])
+        mid_3d_cl, mid_xy_cnt = clean_position_spikes(mid_3d, cfg.pos_spike_abs_m, cfg.pos_spike_mad_mult)
+        src_ankle_mid_xy = mid_3d_cl[:, :2]
+        src["spike_counts"]["ankle_mid_xy"] = mid_xy_cnt
+    fk_ankle_mid_xy = 0.5 * (fk1["p_l_ft"][:, :2] + fk1["p_r_ft"][:, :2])
+    shift_xy = src_ankle_mid_xy - fk_ankle_mid_xy
+
+    # 2b: Same-side lower-ankle Z alignment with smooth L/R blend when feet are nearly level
+    src_l_z = src["l_ft"][:, 2]
+    src_r_z = src["r_ft"][:, 2]
+    band = max(cfg.ja_z_blend_band_m, 1e-4)
+    w_l = np.array([_smoothstep(-band, band, float(src_r_z[i] - src_l_z[i])) for i in range(t)], dtype=np.float64)
+    w_r = 1.0 - w_l
+    src_low_z = w_l * src_l_z + w_r * src_r_z
+    if cfg.enable_spike_cleaning:
+        low_3d = np.column_stack([np.zeros((t, 2), dtype=np.float64), src_low_z])
+        low_3d_cl, low_z_cnt = clean_position_spikes(low_3d, cfg.pos_spike_abs_m, cfg.pos_spike_mad_mult)
+        src_low_z = low_3d_cl[:, 2]
+        src["spike_counts"]["lowest_ankle_z"] = low_z_cnt
+    fk_same_side_z = w_l * fk1["p_l_ft"][:, 2] + w_r * fk1["p_r_ft"][:, 2]
+    shift_z = src_low_z - fk_same_side_z
+
+    X_step2 = X_step1.copy()
+    X_step2[:, 0:2] = shift_xy
+    X_step2[:, 2] = shift_z
+
+    # --- Step 3 (Plan 3A): Upper body locked; optimize 14-DOF (Pelvis + Legs) ---
+    # 14 DOFs: [0:3]=pv_pos, [3:6]=pv_rot, [6:9]=L_Thigh, [9]=L_Knee, [10:13]=R_Thigh, [13]=R_Knee
+    step3_cols = np.array([0, 1, 2, 3, 4, 5, 24, 25, 26, 27, 28, 29, 30, 31], dtype=np.int64)
+    n_s3 = len(step3_cols)
+    lb_s3 = np.empty((t, n_s3), dtype=np.float64)
+    ub_s3 = np.empty((t, n_s3), dtype=np.float64)
+    lb_s3[:, 0:2] = X_step2[:, 0:2] - cfg.ja_step3_pelvis_max_shift_xy_m
+    ub_s3[:, 0:2] = X_step2[:, 0:2] + cfg.ja_step3_pelvis_max_shift_xy_m
+    lb_s3[:, 2] = X_step2[:, 2] - cfg.ja_step3_pelvis_max_shift_z_m
+    ub_s3[:, 2] = X_step2[:, 2] + cfg.ja_step3_pelvis_max_shift_z_m
+    s3_pv_r = math.radians(cfg.ja_step3_pelvis_max_rot_deg)
+    lb_s3[:, 3:6] = np.maximum(-pv_r, X_step1[:, 3:6] - s3_pv_r)
+    ub_s3[:, 3:6] = np.minimum(pv_r, X_step1[:, 3:6] + s3_pv_r)
+    lb_s3[:, 6:14] = lb_full[:N_DOF][step3_cols[6:14]][None, :]
+    ub_s3[:, 6:14] = ub_full[:N_DOF][step3_cols[6:14]][None, :]
+
+    lb_s3_flat = lb_s3.ravel()
+    ub_s3_flat = ub_s3.ravel()
+    x0_s3 = np.clip(X_step2[:, step3_cols].ravel(), lb_s3_flat + 1e-6, ub_s3_flat - 1e-6)
+
+    cone_specs_legs = _build_cone_specs(skel, [(24, "L_Thigh", True), (28, "R_Thigh", True)])
+    vel_w_s3 = np.array(
+        [cfg.ja_step3_w_vel_pelvis_xy, cfg.ja_step3_w_vel_pelvis_xy, cfg.ja_step3_w_vel_pelvis_z]
+        + [cfg.ja_step3_w_vel_leg] * 11,
+        dtype=np.float64,
+    )
+    acc_w_s3 = np.array(
+        [cfg.ja_step3_w_acc_pelvis_xy, cfg.ja_step3_w_acc_pelvis_xy, cfg.ja_step3_w_acc_pelvis_z]
+        + [cfg.ja_step3_w_acc_leg] * 11,
+        dtype=np.float64,
+    )
+
+    def residuals_step3(y_flat: np.ndarray) -> np.ndarray:
+        Y = y_flat.reshape(t, n_s3)
+        X = X_step1.copy()
+        X[:, step3_cols] = Y
+        fk = forward_kinematics_core_batch(X, src, skel)
+        parts: List[np.ndarray] = []
+        frame_blocks: List[np.ndarray] = [
+            cfg.ja_step3_w_pelvis_xy * (Y[:, 0:2] - X_step2[:, 0:2]),
+            cfg.ja_step3_w_pelvis_z * (Y[:, 2:3] - X_step2[:, 2:3]),
+            cfg.ja_step3_w_pelvis_rot * (Y[:, 3:6] - X_step1[:, 3:6]),
+            cfg.ja_step3_w_leg_pose * (Y[:, 6:14] - X_step1[:, 24:32]),
+            np.column_stack([
+                cfg.ja_step3_w_floor_ankle * _softplus((src["ref_ankle_z"] - fk["p_l_ft"][:, 2]) - 0.003, 0.0025),
+                cfg.ja_step3_w_floor_ankle * _softplus((src["ref_ankle_z"] - fk["p_r_ft"][:, 2]) - 0.003, 0.0025),
+                cfg.ja_step3_w_floor_knee * _softplus((cfg.knee_min_z_m - fk["p_l_kn"][:, 2]) - 0.003, 0.004),
+                cfg.ja_step3_w_floor_knee * _softplus((cfg.knee_min_z_m - fk["p_r_kn"][:, 2]) - 0.003, 0.004),
+            ]),
+            _cone_comfort_cols(X, cone_specs_legs, cfg.w_comfort_zone, cfg.w_cone_barrier),
+        ]
+        per_frame = np.hstack(frame_blocks)
+        parts.append(per_frame.ravel())
+        if t >= 2:
+            parts.append((np.diff(Y, axis=0) * vel_w_s3[None, :]).ravel())
+        if t >= 3:
+            d2 = Y[2:] - 2.0 * Y[1:-1] + Y[:-2]
+            parts.append((d2 * acc_w_s3[None, :]).ravel())
+        return np.concatenate(parts)
+
+    r0_3 = residuals_step3(x0_s3)
+    m_f3 = (r0_3.shape[0] - max(0, t - 1) * n_s3 - max(0, t - 2) * n_s3) // t
+    S3 = _build_block_tridiag_sparsity(t, n_s3, m_f3)
+    res3 = least_squares(
+        residuals_step3,
+        x0_s3,
+        bounds=(lb_s3_flat, ub_s3_flat),
+        method="trf",
+        jac_sparsity=S3,
+        max_nfev=cfg.max_nfev,
+        ftol=cfg.ftol,
+        xtol=cfg.xtol,
+        verbose=0,
+    )
+    X_sol = X_step1.copy()
+    X_sol[:, step3_cols] = res3.x.reshape(t, n_s3)
+
+    fk_sol = forward_kinematics_core_batch(X_sol, src, skel)
+    pos_nodes, q_nodes, jumps = _finalize_distal_and_fk(fk_sol, src, skel, cfg)
+    elapsed_s = time.perf_counter() - t0
+
+    # Diagnostics comparing against Step 1 / Step 2 / Source directions
+    out_ankle_mid_xy = 0.5 * (pos_nodes[:, idx["L_Foot"], :2] + pos_nodes[:, idx["R_Foot"], :2])
+    ankle_mid_xy_err_mm = np.linalg.norm(out_ankle_mid_xy - src_ankle_mid_xy, axis=1) * 1000.0
+    step3_leg_delta_deg = float(np.degrees(np.max(np.abs(X_sol[:, 24:32] - X_step1[:, 24:32]))))
+    step3_pv_z_delta_mm = float(np.max(np.abs(X_sol[:, 2] - X_step2[:, 2])) * 1000.0)
+
+    def _mean_dir_err_deg(p0_out: np.ndarray, p1_out: np.ndarray, p0_src: np.ndarray, p1_src: np.ndarray) -> float:
+        u_o = (p1_out - p0_out) / np.maximum(np.linalg.norm(p1_out - p0_out, axis=1, keepdims=True), 1e-8)
+        u_s = (p1_src - p0_src) / np.maximum(np.linalg.norm(p1_src - p0_src, axis=1, keepdims=True), 1e-8)
+        dots = np.clip(np.sum(u_o * u_s, axis=1), -1.0, 1.0)
+        return float(np.mean(np.degrees(np.arccos(dots))))
+
+    dir_errs = [
+        _mean_dir_err_deg(pos_nodes[:, idx["L_Shoulder"]], pos_nodes[:, idx["L_Elbow"]], src["l_sh"], src["l_el"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["L_Elbow"]], pos_nodes[:, idx["L_Wrist"]], src["l_el"], src["l_wr"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["R_Shoulder"]], pos_nodes[:, idx["R_Elbow"]], src["r_sh"], src["r_el"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["R_Elbow"]], pos_nodes[:, idx["R_Wrist"]], src["r_el"], src["r_wr"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["L_Thigh"]], pos_nodes[:, idx["L_Knee"]], src["l_th"], src["l_kn"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["L_Knee"]], pos_nodes[:, idx["L_Foot"]], src["l_kn"], src["l_ft"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["R_Thigh"]], pos_nodes[:, idx["R_Knee"]], src["r_th"], src["r_kn"]),
+        _mean_dir_err_deg(pos_nodes[:, idx["R_Knee"]], pos_nodes[:, idx["R_Foot"]], src["r_kn"], src["r_ft"]),
+    ]
+
+    metrics = {
+        "mode": cfg.mode,
+        "elapsed_s": round(elapsed_s, 3),
+        "step1_nfev": res1_nfev,
+        "step1_cost": round(res1_cost, 4),
+        "step1_success": res1_success,
+        "step3_nfev": int(res3.nfev),
+        "step3_cost": round(float(res3.cost), 4),
+        "step3_success": bool(res3.success),
+        "n_frames": t,
+        "spike_counts": src["spike_counts"],
+        "max_ankle_mid_xy_err_mm": round(float(np.max(ankle_mid_xy_err_mm)), 3),
+        "mean_ankle_mid_xy_err_mm": round(float(np.mean(ankle_mid_xy_err_mm)), 3),
+        "ref_ankle_z_m": round(float(src["ref_ankle_z"]), 4),
+        "min_l_foot_z_m": round(float(np.min(pos_nodes[:, idx["L_Foot"], 2])), 4),
+        "min_r_foot_z_m": round(float(np.min(pos_nodes[:, idx["R_Foot"], 2])), 4),
+        "min_l_knee_z_m": round(float(np.min(pos_nodes[:, idx["L_Knee"], 2])), 4),
+        "min_r_knee_z_m": round(float(np.min(pos_nodes[:, idx["R_Knee"], 2])), 4),
+        "max_step3_leg_delta_deg": round(step3_leg_delta_deg, 3),
+        "max_step3_pelvis_z_delta_mm": round(step3_pv_z_delta_mm, 3),
+        "mean_limb_dir_err_deg": round(float(np.mean(dir_errs)), 3),
+        "max_jump_deg": round(jumps[0][0], 2) if jumps else 0.0,
+        "top_jumps": [
+            {"frame": fi, "node": nm, "jump_deg": round(ang, 2)}
+            for ang, fi, nm in jumps[:5]
+        ],
+    }
+
+    return {
+        "pos_nodes": pos_nodes,
+        "q_nodes_wxyz": q_nodes,
+        "extras": {
+            "l_toe_deg": src["l_toe_deg"],
+            "r_toe_deg": src["r_toe_deg"],
+            "l_thumb_curl": src["l_thumb_curl"],
+            "l_fingers_curl": src["l_fingers_curl"],
+            "r_thumb_curl": src["r_thumb_curl"],
+            "r_fingers_curl": src["r_fingers_curl"],
+        },
+        "metrics": metrics,
+    }
+
+
+def solve_trajectory_opt(
+    anm: Any,
+    skel: PureLogicalSkeleton,
+    cfg: Optional[TrajOptConfig] = None,
+) -> Dict[str, Any]:
+    """Solve full-sequence IK on a pure-NumPy GOH skeleton using Spatiotemporal TRF Optimization."""
+    t0 = time.perf_counter()
+    cfg = cfg or TrajOptConfig()
+    if cfg.mode not in SUPPORTED_MODES:
+        raise ValueError(f"Unsupported GOHTrajOpt mode '{cfg.mode}'; expected one of {SUPPORTED_MODES}.")
+    src = extract_source_arrays_from_anm(anm, skel, cfg)
+    if cfg.mode == MODE_JOINT_ANGLE:
+        return _solve_joint_angle_traj_opt(src, skel, cfg, t0)
+
+    t = src["n_frames"]
+    seed_info = compute_ja_seed_and_planes(src, skel, cfg)
+    x_ja = seed_info["x_ja"]
+    planes = seed_info["planes"]
+
+    # Clamp initial seed strictly inside bounds (start directly from source joint_angle pose)
+    lb, ub = _build_bounds(t, skel, cfg)
+    x0_2d = np.clip(x_ja.ravel(), lb + 1e-6, ub - 1e-6).reshape(t, N_DOF)
+
+    cone_specs = _build_cone_specs(skel)
 
     n_l_arm, u_l_arm, c_l_arm = planes["L_Arm"]
     n_r_arm, u_r_arm, c_r_arm = planes["R_Arm"]
@@ -1218,26 +1906,7 @@ def solve_trajectory_opt(
         frame_blocks.append((X - x_ja) * ja_weights[None, :])
 
         # Smooth continuous weighted comfort potential + C-inf cone barrier (no hard piecewise branches)
-        comf_cols = []
-        for c0, has_tw, fp, fn, lp, ln, tw_lo, tw_hi in cone_specs:
-            fx = X[:, c0]
-            ly = X[:, c0 + 1]
-            lx = 0.5 * (fp + fn) + 0.5 * (fp - fn) * np.tanh(fx / 0.08)
-            ly_lim = 0.5 * (lp + ln) + 0.5 * (lp - ln) * np.tanh(ly / 0.08)
-            ux = fx / np.maximum(lx, 1e-4)
-            uy = ly / np.maximum(ly_lim, 1e-4)
-            rad = np.sqrt(ux * ux + uy * uy + 1e-8)
-            # Quartic energy comfort term: tiny in mid-ROM, smoothly strong near limit edge
-            comf_cols.append(cfg.w_comfort_zone * rad * ux)
-            comf_cols.append(cfg.w_comfort_zone * rad * uy)
-            comf_cols.append(cfg.w_cone_barrier * _softplus(rad - 0.94, 0.04))
-            if has_tw:
-                tw = X[:, c0 + 2]
-                tw_mid = 0.5 * (tw_hi + tw_lo)
-                tw_half = max(0.5 * (tw_hi - tw_lo), 1e-4)
-                utw = (tw - tw_mid) / tw_half
-                comf_cols.append(cfg.w_comfort_zone * utw * np.abs(utw))
-        frame_blocks.append(np.column_stack(comf_cols))
+        frame_blocks.append(_cone_comfort_cols(X, cone_specs, cfg.w_comfort_zone, cfg.w_cone_barrier))
 
         # Smooth C-inf hinge minimum-bend cushion
         pref_hinge = np.column_stack([
@@ -1271,32 +1940,13 @@ def solve_trajectory_opt(
     n_vel = max(0, t - 1) * N_DOF
     n_acc = max(0, t - 2) * N_DOF
     m_f = (r0.shape[0] - n_vel - n_acc) // t
-    total_rows = t * m_f + n_vel + n_acc
-
-    S = lil_matrix((total_rows, t * N_DOF), dtype=np.int8)
-    for i in range(t):
-        r_lo, r_hi = i * m_f, (i + 1) * m_f
-        c_lo, c_hi = i * N_DOF, (i + 1) * N_DOF
-        S[r_lo:r_hi, c_lo:c_hi] = 1
-
-    row_off = t * m_f
-    for i in range(max(0, t - 1)):
-        for d in range(N_DOF):
-            S[row_off + i * N_DOF + d, i * N_DOF + d] = 1
-            S[row_off + i * N_DOF + d, (i + 1) * N_DOF + d] = 1
-    row_off += n_vel
-    for i in range(max(0, t - 2)):
-        for d in range(N_DOF):
-            S[row_off + i * N_DOF + d, i * N_DOF + d] = 1
-            S[row_off + i * N_DOF + d, (i + 1) * N_DOF + d] = 1
-            S[row_off + i * N_DOF + d, (i + 2) * N_DOF + d] = 1
 
     opt_res = least_squares(
         residuals,
         x0_2d.ravel(),
         bounds=(lb, ub),
         method="trf",
-        jac_sparsity=S.tocsc(),
+        jac_sparsity=_build_block_tridiag_sparsity(t, N_DOF, m_f),
         max_nfev=cfg.max_nfev,
         ftol=cfg.ftol,
         xtol=cfg.xtol,
@@ -1305,111 +1955,10 @@ def solve_trajectory_opt(
 
     X_sol = opt_res.x.reshape(t, N_DOF)
     fk_sol = forward_kinematics_core_batch(X_sol, src, skel)
-
-    # Assemble 19-node world rotations & enforce exact elliptical cone limits
-    q_nodes = np.zeros((t, len(skel.nodes), 4), dtype=np.float64)
-    q_nodes[:, idx["Pelvis"]] = fk_sol["q_pv"]
-    q_nodes[:, idx["M_Spine_1"]] = fk_sol["q_s1"]
-    q_nodes[:, idx["M_Spine_2"]] = fk_sol["q_s2"]
-    q_nodes[:, idx["L_Clavicle"]] = fk_sol["q_l_cl"]
-    q_nodes[:, idx["R_Clavicle"]] = fk_sol["q_r_cl"]
-    q_nodes[:, idx["L_Shoulder"]] = fk_sol["q_l_sh"]
-    q_nodes[:, idx["L_Elbow"]] = fk_sol["q_l_el"]
-    q_nodes[:, idx["R_Shoulder"]] = fk_sol["q_r_sh"]
-    q_nodes[:, idx["R_Elbow"]] = fk_sol["q_r_el"]
-    q_nodes[:, idx["L_Thigh"]] = fk_sol["q_l_th"]
-    q_nodes[:, idx["L_Knee"]] = fk_sol["q_l_kn"]
-    q_nodes[:, idx["R_Thigh"]] = fk_sol["q_r_th"]
-    q_nodes[:, idx["R_Knee"]] = fk_sol["q_r_kn"]
-
-    # Stage 3: Decoupled distal orientations (Neck, Head, L/R_Wrist, L/R_Foot) with comfort + temporal smoothing
-    def solve_distal_chain_pair(
-        parent_q: np.ndarray,
-        tgt_q: np.ndarray,
-        child_idx: int,
-    ) -> np.ndarray:
-        """Clamp target orientation in anatomical space and apply light comfort + temporal smoothing."""
-        basis = skel.anat_bases[child_idx]
-        lim = skel.limits[child_idx]
-        params = np.zeros((t, 3), dtype=np.float64)
-        for i in range(t):
-            q_rel = q_norm(q_mul(q_conj(parent_q[i]), tgt_q[i]))
-            params[i] = local_q_to_anat_params(q_rel, basis, lim)
-        # Light comfort pull toward neutral & 2nd-order acceleration smoothing in bounded space
-        params = params * (1.0 - cfg.distal_comfort_pull)
-        if t >= 3 and cfg.distal_acc_weight > 0.0:
-            # Linear banded smooth: (I + lam * D2^T D2) p = p_tgt
-            lam = cfg.distal_acc_weight * 0.25
-            d2 = np.zeros((t - 2, t), dtype=np.float64)
-            for r in range(t - 2):
-                d2[r, r] = 1.0
-                d2[r, r + 1] = -2.0
-                d2[r, r + 2] = 1.0
-            A = np.eye(t, dtype=np.float64) + lam * (d2.T @ d2)
-            params = np.linalg.solve(A, params)
-        out_q = np.zeros((t, 4), dtype=np.float64)
-        for i in range(t):
-            q_cl = project_limit_q(
-                anat_params_to_local_q_batch(
-                    np.array([params[i, 0]]), np.array([params[i, 1]]), np.array([params[i, 2]]), basis
-                )[0],
-                basis,
-                lim,
-            )
-            out_q[i] = q_norm(q_mul(parent_q[i], q_cl))
-        return out_q
-
-    # Neck (40% share) & Head (60% share)
-    nk_i, hd_i = idx["M_Neck"], idx["M_Head"]
-    if src["has_head"]:
-        q_nk_tgt = np.zeros((t, 4), dtype=np.float64)
-        for i in range(t):
-            q_nh = q_norm(q_mul(q_conj(fk_sol["q_s2"][i]), src["head_rot"][i]))
-            q_nk_tgt[i] = q_norm(q_mul(fk_sol["q_s2"][i], q_slerp(np.array([1.0, 0.0, 0.0, 0.0]), q_nh, 0.40)))
-        q_nodes[:, nk_i] = solve_distal_chain_pair(fk_sol["q_s2"], q_nk_tgt, nk_i)
-        q_nodes[:, hd_i] = solve_distal_chain_pair(q_nodes[:, nk_i], src["head_rot"], hd_i)
-    else:
-        q_nodes[:, nk_i] = fk_sol["q_s2"]
-        q_nodes[:, hd_i] = fk_sol["q_s2"]
-
-    # Wrists & Feet
-    for side, has_arm, has_rot, el_key, wr_key, tgt_key in (
-        ("L", src["has_l_arm"], src["has_l_wrist_rot"], "q_l_el", "L_Wrist", "l_wr_rot"),
-        ("R", src["has_r_arm"], src["has_r_wrist_rot"], "q_r_el", "R_Wrist", "r_wr_rot"),
-    ):
-        wi = idx[wr_key]
-        if has_arm and has_rot:
-            q_nodes[:, wi] = solve_distal_chain_pair(fk_sol[el_key], src[tgt_key], wi)
-        else:
-            q_nodes[:, wi] = fk_sol[el_key]
-
-    for kn_key, ft_key, tgt_key in (
-        ("q_l_kn", "L_Foot", "l_ft_rot"),
-        ("q_r_kn", "R_Foot", "r_ft_rot"),
-    ):
-        fi_idx = idx[ft_key]
-        if src["has_legs"]:
-            q_nodes[:, fi_idx] = solve_distal_chain_pair(fk_sol[kn_key], src[tgt_key], fi_idx)
-        else:
-            q_nodes[:, fi_idx] = fk_sol["q_pv"]
-
-    # Final exact elliptical limit projection + FK positions across all 19 nodes
-    pos_nodes = np.zeros((t, len(skel.nodes), 3), dtype=np.float64)
-    pos_nodes[:, idx["Pelvis"]] = fk_sol["p_pv"]
-    for ni in skel.topo_order:
-        nd = skel.nodes[ni]
-        pi = nd["parent_idx"]
-        if pi is None:
-            continue
-        lim = skel.limits[ni]
-        basis = skel.anat_bases[ni]
-        for i in range(t):
-            q_rel = q_norm(q_mul(q_conj(q_nodes[i, pi]), q_nodes[i, ni]))
-            q_cl = project_limit_q(q_rel, basis, lim)
-            q_nodes[i, ni] = q_norm(q_mul(q_nodes[i, pi], q_cl))
-            pos_nodes[i, ni] = pos_nodes[i, pi] + q_rotvec_vec(q_nodes[i, pi], skel.rest_offsets[ni])
+    pos_nodes, q_nodes, jumps = _finalize_distal_and_fk(fk_sol, src, skel, cfg)
 
     elapsed_s = time.perf_counter() - t0
+    idx = skel.name_to_idx
 
     # Compute comprehensive diagnostics
     l_wr_err = np.linalg.norm(pos_nodes[:, idx["L_Wrist"]] - src["l_wr"], axis=1) * 1000.0
@@ -1417,14 +1966,6 @@ def solve_trajectory_opt(
     l_ft_err = np.linalg.norm(pos_nodes[:, idx["L_Foot"]] - src["l_ft"], axis=1) * 1000.0
     r_ft_err = np.linalg.norm(pos_nodes[:, idx["R_Foot"]] - src["r_ft"], axis=1) * 1000.0
     pv_shift_mm = np.linalg.norm(pos_nodes[:, idx["Pelvis"]] - src["pelvis_pos"], axis=1) * 1000.0
-
-    # Max frame-to-frame rotation jumps across all 19 nodes
-    jumps = []
-    for i in range(1, t):
-        for ni, nd in enumerate(skel.nodes):
-            ang = q_angle_deg(q_nodes[i - 1, ni], q_nodes[i, ni])
-            jumps.append((ang, i, nd["name"]))
-    jumps.sort(reverse=True)
 
     metrics = {
         "elapsed_s": round(elapsed_s, 3),
